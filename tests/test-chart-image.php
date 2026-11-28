@@ -30,6 +30,7 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 
 	/**
 	 * An attachment that the plugin did not make for the chart is not deleted when the chart image changes.
+	 * With image saving off, the chart does not point to that attachment after the save.
 	 */
 	public function test_image_save_keeps_an_attachment_of_another_owner() {
 		$attachment_id = self::factory()->attachment->create_upload_object( DIR_TESTDATA . '/images/canola.jpg' );
@@ -40,6 +41,7 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 		$module->save_chart_image( self::PNG, $chart_id, false );
 
 		$this->assertInstanceOf( 'WP_Post', get_post( $attachment_id ) );
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, true ) );
 	}
 
 	/**

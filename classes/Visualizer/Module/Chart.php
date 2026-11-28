@@ -1754,13 +1754,15 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 	public function save_chart_image( $base64_img, $chart_id, $save_attachment = true ) {
 		$filename = 'visualization-' . $chart_id . '.png';
 
-		// Delete the old chart image, but only a file that this method made for this chart.
+		// Delete the old chart image, but only a file with the name that this method gives to the image of this chart.
 		$old_attachment_id = (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, true );
 		if ( $old_attachment_id && basename( (string) get_attached_file( $old_attachment_id ) ) === $filename ) {
 			wp_delete_attachment( $old_attachment_id, true );
 		}
 
 		if ( ! $save_attachment ) {
+			// The chart has no image now. A copied chart can still point to the image of its source chart.
+			delete_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE );
 			return 0;
 		}
 
