@@ -31,7 +31,7 @@ function renderD3( code, container, series, data ) {
 	if ( ! code || ! container ) return Promise.resolve( null );
 	container.innerHTML = '';
 
-	const iframeJsUrl = window.vizD3Renderer && window.vizD3Renderer.iframeJsUrl;
+	const iframeJsUrl = window.vizAIBuilder && window.vizAIBuilder.iframeJsUrl;
 	if ( ! iframeJsUrl ) {
 		return Promise.resolve( 'Chart error: the chart renderer is not loaded.' );
 	}
@@ -206,6 +206,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const lastSeriesKeyRef = useRef( null );
 	const fixAttemptedRef = useRef( false );
 	const codeOriginRef = useRef( 'agent' );
+	// Each code check is asynchronous. A check applies its result only while it is the latest of its kind.
+	const dataCheckRef = useRef( 0 );
+	const saveCheckRef = useRef( 0 );
 	const isLocked = generating || fixing;
 	const canGenerate = !! prompt?.trim() && ! generating && ! fixing;
 
@@ -335,6 +338,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	function handleDataReady( newSeries, newData ) {
 		const nextKey = JSON.stringify( newSeries || [] );
 		const seriesChanged = lastSeriesKeyRef.current && lastSeriesKeyRef.current !== nextKey;
+		const check = ++dataCheckRef.current;
 		setSeries( newSeries );
 		setData( newData );
 		setDataLoaded( true );
@@ -344,6 +348,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 			setRenderError( null );
 		} else if ( code ) {
 			testD3( code, newSeries, newData ).then( ( err ) => {
+				if ( check !== dataCheckRef.current ) return;
 				if ( err ) {
 					setDataIncompatible( __( 'These data changes do not match the current chart. Please regenerate to update the preview.', 'visualizer' ) );
 					setRenderError( null );
@@ -536,6 +541,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	}
 
 	function closeEditor() {
+		saveCheckRef.current++;
 		setEditOpen( false );
 		setEditorError( null );
 	}
@@ -544,7 +550,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		if ( ! draftCode ) return;
 		const hasData = dataLoaded && Array.isArray( series ) && Array.isArray( data ) && series.length;
 		const tested = hasData ? testD3( draftCode, series, data ) : Promise.resolve( null );
+		const check = ++saveCheckRef.current;
 		tested.then( ( err ) => {
+			if ( check !== saveCheckRef.current ) return;
 			if ( err ) {
 				setEditorError( err );
 				return;
@@ -627,7 +635,10 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 									maxHeight="100%"
 									autoFocus
 									extensions={ [ javascript( { jsx: false } ) ] }
-									onChange={ ( value ) => setDraftCode( value ) }
+									onChange={ ( value ) => {
+										saveCheckRef.current++;
+										setDraftCode( value );
+									} }
 									editable={ ! isLocked }
 									basicSetup={ { lineNumbers: true } }
 								/>

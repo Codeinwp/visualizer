@@ -74,6 +74,10 @@ test.describe( 'AI Chart Builder preview', () => {
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
 		await waitForLibraryToLoad( page );
 		const title = await page.title();
+		// A library without a D3 chart does not load the settings of the library renderer. The builder has its own.
+		await page.evaluate( () => {
+			delete window.vizD3Renderer;
+		} );
 		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
 
 		const preview = page.frameLocator( '.viz-ai-builder-modal iframe[sandbox="allow-scripts"]' );

@@ -813,6 +813,7 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 					'nonce'   => wp_create_nonce( 'visualizer-ai-builder' ),
 					'isPro'   => Visualizer_Module::is_pro(),
 					'upgradeUrl' => tsdk_utmify( Visualizer_Plugin::PRO_TEASER_URL, 'aiBuilderUpgrade', 'dataSource' ),
+					'iframeJsUrl' => VISUALIZER_ABSURL . 'classes/Visualizer/D3Renderer/build/iframe.js',
 				)
 			);
 		}
