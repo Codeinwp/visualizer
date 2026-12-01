@@ -771,6 +771,10 @@
 
             // populate the form elements that are in the other tabs.
             $('#json-conclude-form-helper .json-form-element, #json-endpoint-form .json-form-element, #json-root-form .json-form-element, #vz-import-json .json-form-element, #vz-import-woo-report .json-form-element:not(:disabled)').each(function(x, y){
+                // An unchecked box is not part of the form.
+                if(y.type === 'checkbox' && !y.checked){
+                    return;
+                }
                 $('#json-conclude-form').append('<input type="hidden" name="' + y.name + '" value="' + y.value + '">');
             });
 

@@ -188,19 +188,18 @@ ORDER BY YEAR(post_date) DESC, MONTH(post_date) DESC;';
 		}
 		$methods = apply_filters( 'visualizer_json_request_methods', array( 'GET', 'POST' ) );
 
-		$auth          = isset( $headers['auth'] ) ? $headers['auth'] : '';
-		$auth_username = is_array( $auth ) && isset( $auth['username'] ) ? $auth['username'] : '';
-		$auth_password = is_array( $auth ) && isset( $auth['password'] ) ? $auth['password'] : '';
-		$auth_string   = is_string( $auth ) ? $auth : '';
+		// Saved credentials are never printed. The save keeps them when the credential fields come back empty.
+		$has_saved_auth = ! empty( $headers['auth'] );
 
 		// open the headers by default?
-		$headers_open = ! empty( $auth_username ) || ! empty( $auth_string );
+		$headers_open = $has_saved_auth;
 		?>
 		<div id="visualizer-json-screen" style="display: none">
 			<div class="visualizer-json-form">
 				<h3 class="viz-step step1"><?php _e( 'STEP 1: Specify the JSON endpoint/URL', 'visualizer' ); ?></h3>
 				<div>
 					<form id="json-endpoint-form">
+						<input type="hidden" name="chart" value="<?php echo (int) $id; ?>">
 						<div class="json-wizard-hints">
 							<ul class="info">
 								<li>
@@ -247,7 +246,6 @@ ORDER BY YEAR(post_date) DESC, MONTH(post_date) DESC;';
 											type="text"
 											id="vz-import-json-username"
 											name="username"
-											value="<?php echo esc_attr( $auth_username ); ?>"
 											placeholder="<?php esc_html_e( 'Username/Access Key', 'visualizer' ); ?>"
 											class="json-form-element">
 										&
@@ -255,7 +253,6 @@ ORDER BY YEAR(post_date) DESC, MONTH(post_date) DESC;';
 											type="password"
 											id="vz-import-json-password"
 											name="password"
-											value="<?php echo esc_attr( $auth_password ); ?>"
 											placeholder="<?php esc_html_e( 'Password/Secret Key', 'visualizer' ); ?>"
 											class="json-form-element">
 									</div>
@@ -271,11 +268,22 @@ ORDER BY YEAR(post_date) DESC, MONTH(post_date) DESC;';
 											type="text"
 											id="vz-import-json-auth"
 											name="auth"
-											value="<?php echo esc_attr( $auth_string ); ?>"
 											placeholder="<?php esc_html_e( 'e.g. SharedKey <AccountName>:<Signature>', 'visualizer' ); ?>"
 											class="visualizer-input json-form-element">
 									</div>
 								</div>
+								<?php if ( $has_saved_auth ) { ?>
+								<div class="json-wizard-header">
+									<div></div>
+									<div>
+										<p class="description"><?php esc_html_e( 'Credentials are saved for this endpoint and are not shown. Leave the fields empty to keep them, or enter new credentials to replace them.', 'visualizer' ); ?></p>
+										<label>
+											<input type="checkbox" name="clear_auth" value="1" class="json-form-element">
+											<?php esc_html_e( 'Remove the saved credentials', 'visualizer' ); ?>
+										</label>
+									</div>
+								</div>
+								<?php } ?>
 								<div class="json-wizard-header">
 									<div class="field-title"><?php esc_html_e( 'Additional headers', 'visualizer' ); ?></div>
 									<div>

@@ -925,6 +925,29 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Returns the saved credentials of a JSON chart for a request to the scheme and host they were saved for.
+	 *
+	 * @param int    $chart_id The chart ID.
+	 * @param string $url      The JSON endpoint of the request.
+	 * @return array{username: string, password: string}|string|null The credentials, or null when the chart has none for that endpoint.
+	 */
+	public static function get_saved_json_auth( $chart_id, $url ) {
+		$headers   = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, true );
+		$saved_url = (string) get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true );
+		if ( ! is_array( $headers ) || empty( $headers['auth'] ) || '' === $saved_url ) {
+			return null;
+		}
+		if ( wp_parse_url( $saved_url, PHP_URL_HOST ) !== wp_parse_url( $url, PHP_URL_HOST ) || wp_parse_url( $saved_url, PHP_URL_SCHEME ) !== wp_parse_url( $url, PHP_URL_SCHEME ) ) {
+			return null;
+		}
+		$auth = $headers['auth'];
+		if ( is_string( $auth ) || ( is_array( $auth ) && isset( $auth['username'], $auth['password'] ) ) ) {
+			return $auth;
+		}
+		return null;
+	}
+
+	/**
 	 * Saves a chart's JSON endpoint, recording the user who changes it as the WooCommerce report user.
 	 *
 	 * A scheduled refresh of the endpoint then uses this user's report access,

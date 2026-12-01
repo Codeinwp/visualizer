@@ -969,17 +969,12 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 		}
 
 		// Credentials saved from the chart editor are reused for the same host only; they are never accepted or returned here.
-		$saved_headers = get_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_HEADERS, true );
-		$saved_url     = (string) get_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_URL, true );
-		$auth          = array();
-		if ( is_array( $saved_headers ) && ! empty( $saved_headers['auth'] ) && '' !== $saved_url && wp_parse_url( $saved_url, PHP_URL_HOST ) === wp_parse_url( $url, PHP_URL_HOST ) && wp_parse_url( $saved_url, PHP_URL_SCHEME ) === wp_parse_url( $url, PHP_URL_SCHEME ) ) {
-			$auth = $saved_headers['auth'];
-			if ( is_array( $auth ) && isset( $auth['username'], $auth['password'] ) ) {
-				$params['username'] = $auth['username'];
-				$params['password'] = $auth['password'];
-			} elseif ( is_string( $auth ) ) {
-				$params['auth'] = $auth;
-			}
+		$auth = self::get_saved_json_auth( $chart->ID, $url );
+		if ( is_array( $auth ) ) {
+			$params['username'] = $auth['username'];
+			$params['password'] = $auth['password'];
+		} elseif ( is_string( $auth ) ) {
+			$params['auth'] = $auth;
 		}
 
 		// First pass: discover the keys available under the chosen root.
