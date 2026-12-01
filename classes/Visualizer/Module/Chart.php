@@ -631,8 +631,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 						$post_meta = get_post_meta( $parent_chart_id );
 						$chart_id  = $new_chart_id;
 						foreach ( $post_meta as $key => $value ) {
-							// A copy refreshes reports with its own author's access.
-							if ( strpos( $key, 'visualizer-' ) !== false && Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER !== $key ) {
+							// A copy refreshes reports with its own author's access, and it has no image until it is saved.
+							if ( strpos( $key, 'visualizer-' ) !== false && ! in_array( $key, array( Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, Visualizer_Plugin::CF_CHART_IMAGE ), true ) ) {
 								add_post_meta( $new_chart_id, $key, self::maybe_decode_content( $value[0] ) );
 							}
 						}
@@ -1476,8 +1476,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			} else {
 				$post_meta = get_post_meta( $chart_id );
 				foreach ( $post_meta as $key => $value ) {
-					// A copy refreshes reports with its own author's access.
-					if ( strpos( $key, 'visualizer-' ) !== false && Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER !== $key ) {
+					// A copy refreshes reports with its own author's access, and it has no image until it is saved.
+					if ( strpos( $key, 'visualizer-' ) !== false && ! in_array( $key, array( Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, Visualizer_Plugin::CF_CHART_IMAGE ), true ) ) {
 						add_post_meta( $new_chart_id, $key, self::maybe_decode_content( $value[0] ) );
 					}
 				}
@@ -1761,7 +1761,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		}
 
 		if ( ! $save_attachment ) {
-			// The chart has no image now. A copied chart can still point to the image of its source chart.
+			// The chart has no image now. A chart copied by an older version can still point to the image of its source chart.
 			delete_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE );
 			return 0;
 		}

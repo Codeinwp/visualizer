@@ -55,16 +55,87 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 			'save_chart_image' => 'yes',
 		);
 
+		$this->handle( Visualizer_Plugin::ACTION_EDIT_CHART );
+
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, true ) );
+	}
+
+	/**
+	 * A copy of a chart does not point to the image of the source chart.
+	 */
+	public function test_copy_does_not_take_the_chart_image() {
+		$chart_id = $this->create_chart_with_image();
+		$_GET     = array(
+			'nonce' => wp_create_nonce( Visualizer_Plugin::ACTION_CLONE_CHART ),
+			'chart' => $chart_id,
+		);
+
+		$this->handle( Visualizer_Plugin::ACTION_CLONE_CHART );
+
+		$this->assertCopyHasNoImage( $chart_id );
+	}
+
+	/**
+	 * A translated copy of a chart does not point to the image of the source chart.
+	 */
+	public function test_translation_copy_does_not_take_the_chart_image() {
+		$chart_id = $this->create_chart_with_image();
+		$_GET     = array(
+			'lang'            => 'de',
+			'parent_chart_id' => $chart_id,
+		);
+
+		$this->handle( Visualizer_Plugin::ACTION_CREATE_CHART );
+
+		$this->assertCopyHasNoImage( $chart_id );
+	}
+
+	/**
+	 * Create a chart of the current user that has a saved image.
+	 *
+	 * @return int
+	 */
+	private function create_chart_with_image() {
+		$chart_id = $this->create_own_chart();
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'line' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, 123 );
+
+		return $chart_id;
+	}
+
+	/**
+	 * Assert that the one copy of a chart has the chart meta but no image.
+	 *
+	 * @param int $chart_id Source chart ID.
+	 */
+	private function assertCopyHasNoImage( $chart_id ) {
+		$copies = get_posts(
+			array(
+				'post_type'   => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status' => 'any',
+				'exclude'     => array( $chart_id ),
+				'fields'      => 'ids',
+			)
+		);
+		$this->assertCount( 1, $copies );
+		$this->assertSame( 'line', get_post_meta( $copies[0], Visualizer_Plugin::CF_CHART_TYPE, true ) );
+		$this->assertSame( '', get_post_meta( $copies[0], Visualizer_Plugin::CF_CHART_IMAGE, true ) );
+	}
+
+	/**
+	 * Run an AJAX action that ends the request.
+	 *
+	 * @param string $action AJAX action.
+	 */
+	private function handle( $action ) {
 		ob_start();
 		try {
-			$this->_handleAjax( 'visualizer-edit-chart' );
+			$this->_handleAjax( $action );
 		} catch ( WPAjaxDieContinueException $e ) {
 			// The handler ends the request.
 		} catch ( WPAjaxDieStopException $ee ) {
 			// The handler ends the request.
 		}
 		ob_end_clean();
-
-		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, true ) );
 	}
 }
