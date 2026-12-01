@@ -137,18 +137,41 @@ const REPAIR_TIMEOUT_MS = 15000;
 const TOO_FEW_ROWS_CODE = 'if ( data.length < 2 ) { throw new Error( "too few rows" ); } ' + ROW_COUNT_CODE;
 
 /**
+ * Save an AI chart with one row and open it in the builder. The chart code must write the row count.
+ *
+ * @param {import('@wordpress/e2e-test-utils-playwright').Admin} admin Admin utilities.
+ * @param {import('@playwright/test').Page}                      page  Page.
+ * @param {string}                                               code  Chart code.
+ * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator}>} The builder modal and its preview frame, after the preview shows the row.
+ */
+async function openSavedChart( admin, page, code ) {
+	await admin.visitAdminPage( 'admin.php?page=visualizer' );
+	await waitForLibraryToLoad( page );
+	const chartId = await saveAIChart( page, code );
+
+	await admin.visitAdminPage( 'admin.php?page=visualizer' );
+	await waitForLibraryToLoad( page );
+	await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+	const modal = page.locator( '.viz-ai-builder-modal' );
+	const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
+	await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+	return { modal, preview };
+}
+
+/**
  * Open a chart whose code fails with its one saved row, and upload two rows before the builder repairs the code.
- * The check of the two rows stays held, so the repair finishes first.
+ * The check of the two rows stays held, so the test decides when it answers.
  *
  * @param {import('@wordpress/e2e-test-utils-playwright').Admin} admin      Admin utilities.
  * @param {import('@playwright/test').Page}                      page       Page.
+ * @param {string}                                               savedCode  Chart code that fails with one row.
  * @param {string}                                               repairCode Chart code that the repair returns.
  * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator, checks: Array<import('@playwright/test').Route>}>} The builder modal, its preview frame and the held check of the two rows.
  */
-async function repairWithPendingData( admin, page, repairCode ) {
+async function repairWithPendingData( admin, page, savedCode, repairCode ) {
 	await admin.visitAdminPage( 'admin.php?page=visualizer' );
 	await waitForLibraryToLoad( page );
-	const chartId = await saveAIChart( page, TOO_FEW_ROWS_CODE );
+	const chartId = await saveAIChart( page, savedCode );
 
 	await admin.visitAdminPage( 'admin.php?page=visualizer' );
 	await waitForLibraryToLoad( page );
@@ -249,16 +272,7 @@ test.describe( 'AI Chart Builder preview', () => {
 	} );
 
 	test( 'drops a code save check when newer data arrives during it', async ( { admin, page } ) => {
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		const chartId = await saveAIChart( page, ROW_COUNT_CODE );
-
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
-		const modal = page.locator( '.viz-ai-builder-modal' );
-		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 
 		// Hold the upload of the new data, and the code checks.
 		const uploads = [];
@@ -294,16 +308,7 @@ test.describe( 'AI Chart Builder preview', () => {
 	} );
 
 	test( 'drops a data check when code saved with the newer data replaces the chart code', async ( { admin, page } ) => {
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		const chartId = await saveAIChart( page, TOO_MANY_ROWS_CODE );
-
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
-		const modal = page.locator( '.viz-ai-builder-modal' );
-		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+		const { modal, preview } = await openSavedChart( admin, page, TOO_MANY_ROWS_CODE );
 
 		const checks = await holdCodeChecks( page );
 		// New data starts a check of the saved code.
@@ -327,16 +332,7 @@ test.describe( 'AI Chart Builder preview', () => {
 	} );
 
 	test( 'drops a data check when a generated chart replaces the chart code', async ( { admin, page } ) => {
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		const chartId = await saveAIChart( page, TOO_MANY_ROWS_CODE );
-
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
-		const modal = page.locator( '.viz-ai-builder-modal' );
-		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+		const { modal, preview } = await openSavedChart( admin, page, TOO_MANY_ROWS_CODE );
 
 		const checks = await holdCodeChecks( page );
 		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
@@ -354,16 +350,7 @@ test.describe( 'AI Chart Builder preview', () => {
 	} );
 
 	test( 'checks the data a generated chart brings with the generated code', async ( { admin, page } ) => {
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		const chartId = await saveAIChart( page, TOO_MANY_ROWS_CODE );
-
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
-		const modal = page.locator( '.viz-ai-builder-modal' );
-		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+		const { modal, preview } = await openSavedChart( admin, page, TOO_MANY_ROWS_CODE );
 
 		// The new chart brings three rows. The saved code fails with them, the new code does not.
 		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
@@ -374,16 +361,7 @@ test.describe( 'AI Chart Builder preview', () => {
 	} );
 
 	test( 'repairs a generated chart that fails with the data it brings', async ( { admin, page } ) => {
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		const chartId = await saveAIChart( page, ROW_COUNT_CODE );
-
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
-		const modal = page.locator( '.viz-ai-builder-modal' );
-		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 
 		// The new chart brings three rows and code that fails. The repair request gets code that works.
 		await mockGeneration(
@@ -398,7 +376,7 @@ test.describe( 'AI Chart Builder preview', () => {
 	} );
 
 	test( 'shows data that arrived during a repair with the repaired code', async ( { admin, page } ) => {
-		const { modal, preview, checks } = await repairWithPendingData( admin, page, ROW_COUNT_CODE );
+		const { modal, preview, checks } = await repairWithPendingData( admin, page, TOO_FEW_ROWS_CODE, ROW_COUNT_CODE );
 
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2', { timeout: REPAIR_TIMEOUT_MS } );
 		await checks[ 0 ].continue();
@@ -409,7 +387,7 @@ test.describe( 'AI Chart Builder preview', () => {
 	} );
 
 	test( 'keeps the error of repaired code that fails with data that arrived during the repair', async ( { admin, page } ) => {
-		const { modal, checks } = await repairWithPendingData( admin, page, TOO_MANY_ROWS_CODE );
+		const { modal, checks } = await repairWithPendingData( admin, page, TOO_FEW_ROWS_CODE, TOO_MANY_ROWS_CODE );
 
 		await expect( modal ).toContainText( 'Chart error: too many rows', { timeout: REPAIR_TIMEOUT_MS } );
 		await checks[ 0 ].continue();
@@ -417,5 +395,24 @@ test.describe( 'AI Chart Builder preview', () => {
 
 		await expect( modal ).toContainText( 'Chart error: too many rows' );
 		await expect( modal.getByRole( 'button', { name: 'Fix', exact: true } ) ).toBeVisible();
+	} );
+
+	test( 'shows data whose check failed before the repair finished with the repaired code', async ( { admin, page } ) => {
+		// The saved code fails with each data, so the check of the two rows fails while the repair runs.
+		const { modal, preview, checks } = await repairWithPendingData( admin, page, 'throw new Error( "boom" );', ROW_COUNT_CODE );
+		await checks[ 0 ].continue();
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2', { timeout: REPAIR_TIMEOUT_MS } );
+		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
+	} );
+
+	test( 'shows data with other column headers that a generated chart brings', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+
+		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b,c\nstring,number,number\nx,1,2\ny,3,4' } );
+		await regenerate( modal );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( modal ).not.toContainText( 'The column headers changed' );
 	} );
 } );
