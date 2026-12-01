@@ -962,6 +962,32 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Returns the name of the file that holds the saved image of a chart.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return string
+	 */
+	protected static function chart_image_filename( $chart_id ) {
+		return 'visualization-' . $chart_id . '.png';
+	}
+
+	/**
+	 * Returns the ID of the image that was saved for a chart.
+	 *
+	 * A chart copied by an older version can point to the image of its source chart, also after that image is deleted.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return int The attachment ID, or 0 when the chart has no image of its own.
+	 */
+	public static function get_chart_image_id( $chart_id ) {
+		$attachment_id = (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, true );
+		if ( $attachment_id && basename( (string) get_attached_file( $attachment_id ) ) === self::chart_image_filename( $chart_id ) ) {
+			return $attachment_id;
+		}
+		return 0;
+	}
+
+	/**
 	 * Get chart image.
 	 *
 	 * @param object $chart Chart data.
@@ -970,8 +996,8 @@ class Visualizer_Module {
 	public function _getImage( $chart = null ) {
 		$image = '';
 		if ( $chart ) {
-			$chart_image = get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_IMAGE, true );
-			if ( ! empty( $chart_image ) ) {
+			$chart_image = self::get_chart_image_id( $chart->ID );
+			if ( $chart_image ) {
 				$image = wp_get_attachment_image( $chart_image, 'full' );
 			}
 		}

@@ -1752,11 +1752,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 	 * @return int Attachment ID, or 0 when no attachment was saved.
 	 */
 	public function save_chart_image( $base64_img, $chart_id, $save_attachment = true ) {
-		$filename = 'visualization-' . $chart_id . '.png';
+		$filename = self::chart_image_filename( $chart_id );
 
-		// Delete the old chart image, but only a file with the name that this method gives to the image of this chart.
-		$old_attachment_id = (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, true );
-		if ( $old_attachment_id && basename( (string) get_attached_file( $old_attachment_id ) ) === $filename ) {
+		// Delete the old chart image, but only the image of this chart.
+		$old_attachment_id = self::get_chart_image_id( $chart_id );
+		if ( $old_attachment_id ) {
 			wp_delete_attachment( $old_attachment_id, true );
 		}
 
