@@ -339,6 +339,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		const nextKey = JSON.stringify( newSeries || [] );
 		const seriesChanged = lastSeriesKeyRef.current && lastSeriesKeyRef.current !== nextKey;
 		const check = ++dataCheckRef.current;
+		// A pending save check tested the code with the older data, so its result no longer applies.
+		saveCheckRef.current++;
 		setSeries( newSeries );
 		setData( newData );
 		setDataLoaded( true );
@@ -557,6 +559,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 				setEditorError( err );
 				return;
 			}
+			// The saved code was tested with the latest data, so a pending data check for the older code no longer applies.
+			dataCheckRef.current++;
 			setCode( draftCode );
 			codeOriginRef.current = 'manual';
 			setPreviewSeries( series );

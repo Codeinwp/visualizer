@@ -47,29 +47,59 @@ test.describe( 'AI Chart Builder chooser', () => {
 	} );
 } );
 
+/**
+ * Save an AI chart through the builder endpoints. The page must have the builder settings.
+ *
+ * @param {import('@playwright/test').Page} page Page.
+ * @param {string}                          code Chart code.
+ * @param {string}                          csv  Chart data: labels, types, rows.
+ * @return {Promise<number>} The chart ID.
+ */
+async function saveAIChart( page, code, csv = 'a,b\nstring,number\nx,1' ) {
+	return page.evaluate( async ( [ chartCode, chartCsv ] ) => {
+		const { ajaxUrl, nonce } = window.vizAIBuilder;
+		const post = async ( fields ) => {
+			const response = await fetch( ajaxUrl, { method: 'POST', credentials: 'same-origin', body: new URLSearchParams( fields ) } );
+			return ( await response.json() ).data;
+		};
+		const created = await post( { action: 'visualizer-ai-create', nonce } );
+		await post( { action: 'visualizer-ai-upload', nonce: created.upload_nonce, chart_id: created.chart_id, source_type: 'csv_string', csv_data: chartCsv } );
+		await post( { action: 'visualizer-ai-save', nonce, chart_id: created.chart_id, title: 'Sandbox check', code: chartCode } );
+		return created.chart_id;
+	}, [ code, csv ] );
+}
+
+/**
+ * Hold the frame script of the hidden frames the builder uses to check code, until the test releases them.
+ * The visible preview frames load at once.
+ *
+ * @param {import('@playwright/test').Page} page Page.
+ * @return {Array<import('@playwright/test').Route>} The held requests, in the order the checks started.
+ */
+async function holdCodeChecks( page ) {
+	const held = [];
+	await page.route( '**/D3Renderer/build/iframe.js*', async ( route ) => {
+		const frameElement = await route.request().frame().frameElement();
+		const hidden = await frameElement.evaluate( ( el ) => !! el.closest( '[style*="-9999px"]' ) );
+		if ( hidden ) {
+			held.push( route );
+		} else {
+			await route.continue();
+		}
+	} );
+	return held;
+}
+
+// Chart code that writes the number of data rows, so a test can see which data the preview used.
+const ROW_COUNT_CODE = 'd3.select( container ).append( "p" ).attr( "class", "rows" ).text( "rows: " + data.length );';
+
 test.describe( 'AI Chart Builder preview', () => {
 	test( 'runs saved chart code in the sandbox, not in the admin page', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
 		await waitForLibraryToLoad( page );
 
-		// Save a chart whose code changes the title of the top window when it can reach it. The sandbox refuses that access.
-		const chartId = await page.evaluate( async () => {
-			const { ajaxUrl, nonce } = window.vizAIBuilder;
-			const post = async ( fields ) => {
-				const response = await fetch( ajaxUrl, { method: 'POST', credentials: 'same-origin', body: new URLSearchParams( fields ) } );
-				return ( await response.json() ).data;
-			};
-			const created = await post( { action: 'visualizer-ai-create', nonce } );
-			await post( { action: 'visualizer-ai-upload', nonce: created.upload_nonce, chart_id: created.chart_id, source_type: 'csv_string', csv_data: 'a,b\nstring,number\nx,1' } );
-			await post( {
-				action: 'visualizer-ai-save',
-				nonce,
-				chart_id: created.chart_id,
-				title: 'Sandbox check',
-				code: 'd3.select( container ).append( "svg" ).append( "rect" ); try { window.top.document.title = "code ran in the admin page"; } catch ( e ) {}',
-			} );
-			return created.chart_id;
-		} );
+		// The code changes the title of the top window when it can reach it. The sandbox refuses that access.
+		const chartId = await saveAIChart( page, 'd3.select( container ).append( "svg" ).append( "rect" ); try { window.top.document.title = "code ran in the admin page"; } catch ( e ) {}' );
 
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
 		await waitForLibraryToLoad( page );
@@ -83,5 +113,125 @@ test.describe( 'AI Chart Builder preview', () => {
 		const preview = page.frameLocator( '.viz-ai-builder-modal iframe[sandbox="allow-scripts"]' );
 		await expect( preview.locator( 'svg rect' ) ).toHaveCount( 1 );
 		expect( await page.title() ).toBe( title );
+	} );
+
+	test( 'shows the error that the chart code throws', async ( { admin, page } ) => {
+		// The builder asks the AI to fix a failing chart. Answer that request with a failure, so the test stays offline.
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ( route.request().postData() || '' ).includes( 'visualizer-ai-generate' ) ) {
+				await route.fulfill( { json: { success: false, data: { message: 'offline' } } } );
+				return;
+			}
+			await route.continue();
+		} );
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		const chartId = await saveAIChart( page, 'throw new Error( "boom" );' );
+
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+
+		await expect( page.locator( '.viz-ai-builder-modal' ) ).toContainText( 'Chart error: boom' );
+	} );
+
+	test( 'renders in the sandbox when opened from the block editor', async ( { admin, page, requestUtils } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		const chartId = await saveAIChart( page, 'd3.select( container ).append( "svg" ).append( "rect" );' );
+
+		// The test site starts with the Classic Editor plugin active.
+		await requestUtils.deactivatePlugin( 'classic-editor' );
+		try {
+			await admin.createNewPost();
+			// The Edit control of a D3 chart block calls this function.
+			await page.waitForFunction( () => typeof window.vizOpenAIBuilderEdit === 'function' );
+			await page.evaluate( ( id ) => window.vizOpenAIBuilderEdit( id ), chartId );
+
+			const preview = page.frameLocator( '.viz-ai-builder-modal iframe[sandbox="allow-scripts"]' );
+			await expect( preview.locator( 'svg rect' ) ).toHaveCount( 1 );
+			await expect( page.locator( '.viz-ai-builder-modal' ) ).not.toContainText( 'Chart error' );
+		} finally {
+			await requestUtils.activatePlugin( 'classic-editor' );
+		}
+	} );
+
+	test( 'drops a code save check when newer data arrives during it', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		const chartId = await saveAIChart( page, ROW_COUNT_CODE );
+
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+
+		// Hold the upload of the new data, and the code checks.
+		const uploads = [];
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
+				uploads.push( route );
+				return;
+			}
+			await route.continue();
+		} );
+		const checks = await holdCodeChecks( page );
+
+		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+
+		// Save new code while the upload runs.
+		await modal.getByRole( 'button', { name: 'Edit code' } ).click();
+		await modal.locator( '.cm-content' ).click();
+		await page.keyboard.press( 'ControlOrMeta+a' );
+		await page.keyboard.insertText( ROW_COUNT_CODE + ' // edited' );
+		await modal.getByRole( 'button', { name: 'Save', exact: true } ).click();
+		await expect.poll( () => checks.length ).toBe( 1 );
+
+		// The upload finishes and starts the check of the new data. That check answers first, then the save check.
+		await uploads[ 0 ].continue();
+		await expect.poll( () => checks.length ).toBe( 2 );
+		await checks[ 1 ].continue();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await checks[ 0 ].continue();
+		await expect( page.locator( '[style*="-9999px"]' ) ).toHaveCount( 0 );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+	} );
+
+	test( 'drops a data check when code saved with the newer data replaces the chart code', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		// The saved code fails with more than one row.
+		const chartId = await saveAIChart( page, 'if ( data.length > 1 ) { throw new Error( "too many rows" ); } ' + ROW_COUNT_CODE );
+
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+
+		const checks = await holdCodeChecks( page );
+		// New data starts a check of the saved code.
+		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await expect.poll( () => checks.length ).toBe( 1 );
+
+		// Code that works with the new data is saved and checked with it, before the data check answers.
+		await modal.getByRole( 'button', { name: 'Edit code' } ).click();
+		await modal.locator( '.cm-content' ).click();
+		await page.keyboard.press( 'ControlOrMeta+a' );
+		await page.keyboard.insertText( ROW_COUNT_CODE );
+		await modal.getByRole( 'button', { name: 'Save', exact: true } ).click();
+		await expect.poll( () => checks.length ).toBe( 2 );
+		await checks[ 1 ].continue();
+		await expect( modal.getByRole( 'button', { name: 'Edit code' } ) ).toBeVisible();
+		await checks[ 0 ].continue();
+		await expect( page.locator( '[style*="-9999px"]' ) ).toHaveCount( 0 );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
 	} );
 } );

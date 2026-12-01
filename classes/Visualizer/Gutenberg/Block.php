@@ -188,6 +188,7 @@ class Visualizer_Gutenberg_Block {
 					'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 					'nonce'   => wp_create_nonce( 'visualizer-ai-builder' ),
 					'isPro'   => Visualizer_Module::is_pro(),
+					'iframeJsUrl' => VISUALIZER_ABSURL . 'classes/Visualizer/D3Renderer/build/iframe.js',
 				)
 			);
 			// Inject the mount point the ChartBuilder React app needs.
