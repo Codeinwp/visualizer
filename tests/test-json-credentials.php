@@ -82,9 +82,10 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 	private function create_chart( $auth = self::SAVED_AUTH ) {
 		$chart_id = $this->factory->post->create(
 			array(
-				'post_type'   => Visualizer_Plugin::CPT_VISUALIZER,
-				'post_status' => 'publish',
-				'post_author' => $this->factory->user->create( array( 'role' => 'administrator' ) ),
+				'post_type'    => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'  => 'publish',
+				'post_author'  => $this->factory->user->create( array( 'role' => 'administrator' ) ),
+				'post_content' => serialize( array() ),
 			)
 		);
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, 'https://example.com/api' );
