@@ -968,7 +968,7 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 			$params['paging'] = sanitize_text_field( $input['json_paging'] );
 		}
 
-		// Credentials saved from the chart editor are reused for the same host only; they are never accepted or returned here.
+		// Credentials saved from the chart editor are reused for the same endpoint only; they are never accepted or returned here.
 		$auth = self::get_saved_json_auth( $chart->ID, $url );
 		if ( is_array( $auth ) ) {
 			$params['username'] = $auth['username'];

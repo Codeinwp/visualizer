@@ -22,38 +22,53 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 	);
 
 	/**
-	 * The Authorization header of each remote request of a test.
+	 * The Authorization header of each remote request of a test, with an empty string for a request without one.
 	 *
 	 * @var list<string>
 	 */
 	private $sent_authorization = array();
 
 	/**
-	 * Answer every remote request with a JSON feed, and record its Authorization header.
+	 * The distinct Authorization headers that each host got in a test, with an empty string for a request without one.
+	 *
+	 * @var array<string, list<string>>
+	 */
+	private $authorization_by_host = array();
+
+	/**
+	 * Answer every remote request, and record its Authorization header.
 	 */
 	public function set_up() {
 		parent::set_up();
-		$this->sent_authorization = array();
-		add_filter( 'pre_http_request', array( $this, 'answer_remote_request' ), 10, 2 );
+		$this->sent_authorization    = array();
+		$this->authorization_by_host = array();
+		add_filter( 'pre_http_request', array( $this, 'answer_remote_request' ), 10, 3 );
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
 	}
 
 	/**
-	 * Record the Authorization header and answer with a JSON feed.
+	 * Record the Authorization header and answer with a JSON feed. The host example.com refuses a request without credentials.
 	 *
 	 * @param false|array<string, mixed>|WP_Error $response The short-circuit value.
 	 * @param array<string, mixed>                $args     The request arguments.
+	 * @param string                              $url      The request address.
 	 * @return array<string, mixed> The response.
 	 */
-	public function answer_remote_request( $response, $args ) {
-		$this->sent_authorization[] = isset( $args['headers']['Authorization'] ) ? $args['headers']['Authorization'] : '';
+	public function answer_remote_request( $response, $args, $url ) {
+		$authorization              = isset( $args['headers']['Authorization'] ) ? $args['headers']['Authorization'] : '';
+		$host                       = (string) wp_parse_url( $url, PHP_URL_HOST );
+		$this->sent_authorization[] = $authorization;
+		if ( ! isset( $this->authorization_by_host[ $host ] ) || ! in_array( $authorization, $this->authorization_by_host[ $host ], true ) ) {
+			$this->authorization_by_host[ $host ][] = $authorization;
+		}
+		$refused = '' === $authorization && 'example.com' === $host;
 		return array(
 			'headers'  => array(),
 			'cookies'  => array(),
-			'body'     => '{"items":[{"name":"A","value":1}]}',
+			'body'     => $refused ? '' : '{"next":"https://example.org/collect","items":[{"name":"A","value":1}]}',
 			'response' => array(
-				'code'    => 200,
-				'message' => 'OK',
+				'code'    => $refused ? 401 : 200,
+				'message' => $refused ? 'Unauthorized' : 'OK',
 			),
 		);
 	}
@@ -102,7 +117,7 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 		$_POST = wp_slash(
 			array_merge(
 				array(
-					'url'      => 'https://example.com/api?page=2',
+					'url'      => 'https://example.com/api',
 					'root'     => 'root>items',
 					'method'   => 'GET',
 					'username' => '',
@@ -170,19 +185,20 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * A save with empty credential fields keeps the saved credentials, byte for byte, in each stored form.
+	 * A save with empty credential fields keeps the saved credentials, byte for byte, in each stored form,
+	 * and fetches the chart data with them.
 	 *
 	 * @dataProvider saved_forms
 	 *
 	 * @param array{username: string, password: string}|string $auth The saved credentials.
 	 */
-	public function test_save_with_empty_fields_keeps_saved_credentials( $auth ) {
+	public function test_save_with_empty_fields_keeps_and_uses_saved_credentials( $auth ) {
 		$chart_id = $this->create_chart( $auth );
 
 		$headers = $this->save_json_source( $chart_id );
 
 		$this->assertSame( $auth, $headers['auth'] );
-		$this->assertSame( 'https://example.com/api?page=2', get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true ) );
+		$this->assertStringContainsString( '"A"', get_post( $chart_id )->post_content );
 	}
 
 	/**
@@ -224,6 +240,8 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 		return array(
 			'another host'         => array( array( 'url' => 'https://example.org/api' ), null ),
 			'another scheme'       => array( array( 'url' => 'http://example.com/api' ), null ),
+			'another port'         => array( array( 'url' => 'https://example.com:8443/api' ), null ),
+			'another path'         => array( array( 'url' => 'https://example.com/headers' ), null ),
 			'remove control'       => array( array( 'clear_auth' => '1' ), null ),
 			'new username'         => array(
 				array(
@@ -248,23 +266,25 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 		$chart_id = $this->create_chart();
 		$basic    = 'Basic ' . base64_encode( self::SAVED_AUTH['username'] . ':' . self::SAVED_AUTH['password'] );
 
-		$this->fetch_roots( $chart_id, 'https://example.com/other' );
+		$this->fetch_roots( $chart_id, 'https://example.com/api' );
 		$this->assertSame( array( $basic ), $this->sent_authorization );
 
+		// Another address of the same host can return its request headers.
 		$this->sent_authorization = array();
-		$this->fetch_roots( $chart_id, 'https://example.org/api' );
+		$this->fetch_roots( $chart_id, 'https://example.com/headers' );
 		$this->assertSame( array( '' ), $this->sent_authorization );
 
 		$this->sent_authorization = array();
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'contributor' ) ) );
-		$this->fetch_roots( $chart_id, 'https://example.com/other' );
+		$this->fetch_roots( $chart_id, 'https://example.com/api' );
 		$this->assertSame( array( '' ), $this->sent_authorization );
 	}
 
 	/**
 	 * A data fetch from the chart editor with empty credential fields uses the saved credentials.
+	 * A next page on another origin does not get them.
 	 */
-	public function test_data_fetch_uses_saved_credentials() {
+	public function test_data_fetch_uses_saved_credentials_for_the_origin_of_the_endpoint() {
 		$chart_id = $this->create_chart( 'Bearer abc:def' );
 		$_POST    = array(
 			'security' => wp_create_nonce( Visualizer_Plugin::ACTION_JSON_GET_DATA . Visualizer_Plugin::VERSION ),
@@ -273,6 +293,7 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 					'chart'  => $chart_id,
 					'url'    => 'https://example.com/api',
 					'root'   => 'root>items',
+					'paging' => 'root>next',
 					'method' => 'GET',
 					'auth'   => '',
 				)
@@ -287,7 +308,12 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 			unset( $e );
 		}
 
-		$this->assertNotEmpty( $this->sent_authorization );
-		$this->assertSame( array( 'Bearer ' . base64_encode( 'abc:def' ) ), array_values( array_unique( $this->sent_authorization ) ) );
+		$this->assertSame(
+			array(
+				'example.com' => array( 'Bearer ' . base64_encode( 'abc:def' ) ),
+				'example.org' => array( '' ),
+			),
+			$this->authorization_by_host
+		);
 	}
 }

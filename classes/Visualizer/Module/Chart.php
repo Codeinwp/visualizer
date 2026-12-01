@@ -177,9 +177,10 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to perform this action.', 'visualizer' ) ) );
 		}
 
-		$params = self::add_saved_json_auth( wp_parse_args( $_POST['params'] ) );
+		$params = wp_parse_args( $_POST['params'] );
 
 		$source = new Visualizer_Source_Json( $params );
+		$source->setAuth( self::saved_json_auth_for_editor( $params, isset( $params['chart'] ) ? absint( $params['chart'] ) : 0 ) );
 
 		$roots = $source->fetchRoots();
 		if ( empty( $roots ) ) {
@@ -212,7 +213,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			wp_die();
 		}
 
-		$source = new Visualizer_Source_Json( self::add_saved_json_auth( $params ) );
+		$source = new Visualizer_Source_Json( $params );
+		$source->setAuth( self::saved_json_auth_for_editor( $params, absint( $chart_id ) ) );
 		$source->fetch();
 		$data   = $source->getRawData();
 
@@ -225,37 +227,21 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 	}
 
 	/**
-	 * Adds the saved credentials of a chart to JSON request parameters that have none.
+	 * Returns the saved credentials that a JSON request from the chart editor uses.
 	 *
 	 * The chart editor does not show saved credentials, so its forms send empty credential fields for them.
+	 * A request that brings credentials, or asks to remove the saved ones, does not use them.
 	 *
-	 * @param array<string, mixed> $params JSON source parameters from the chart editor; `chart` is the chart ID.
-	 * @return array<string, mixed>
+	 * @param array<string, mixed> $params   JSON source parameters from the chart editor, with slashes.
+	 * @param int                  $chart_id The chart ID.
+	 * @return array{username: string, password: string}|string|null The credentials, or null when the request uses none.
 	 */
-	private static function add_saved_json_auth( $params ) {
-		$chart_id = isset( $params['chart'] ) ? absint( $params['chart'] ) : 0;
-		if ( self::has_json_auth_input( $params ) || empty( $params['url'] ) || ! self::can_edit_chart( $chart_id ) ) {
-			return $params;
+	private static function saved_json_auth_for_editor( $params, $chart_id ) {
+		$has_auth_input = ! empty( $params['clear_auth'] ) || ! empty( $params['auth'] ) || ! empty( $params['username'] ) || ! empty( $params['password'] );
+		if ( $has_auth_input || empty( $params['url'] ) || ! is_string( $params['url'] ) || ! self::can_edit_chart( $chart_id ) ) {
+			return null;
 		}
-
-		$auth = self::get_saved_json_auth( $chart_id, $params['url'] );
-		if ( is_string( $auth ) ) {
-			$params['auth'] = $auth;
-		} elseif ( is_array( $auth ) ) {
-			$params['username'] = $auth['username'];
-			$params['password'] = $auth['password'];
-		}
-		return $params;
-	}
-
-	/**
-	 * Tells whether JSON source parameters from the chart editor bring credentials or ask to remove the saved ones.
-	 *
-	 * @param array<string, mixed> $params JSON source parameters from the chart editor.
-	 * @return bool
-	 */
-	private static function has_json_auth_input( $params ) {
-		return ! empty( $params['clear_auth'] ) || ! empty( $params['auth'] ) || ! empty( $params['username'] ) || ! empty( $params['password'] );
+		return self::get_saved_json_auth( $chart_id, wp_unslash( $params['url'] ) );
 	}
 
 	/**
@@ -278,9 +264,10 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		$chart  = get_post( $chart_id );
 
 		// Read the saved credentials before the new endpoint replaces the one they belong to.
-		$saved_auth = self::has_json_auth_input( $params ) ? null : self::get_saved_json_auth( $chart_id, wp_unslash( $params['url'] ) );
+		$saved_auth = self::saved_json_auth_for_editor( $params, $chart_id );
 
 		$source = new Visualizer_Source_Json( $params );
+		$source->setAuth( $saved_auth );
 		update_post_meta( $chart->ID, Visualizer_Plugin::CF_EDITABLE_TABLE, true );
 		$source->fetchFromEditableTable();
 
@@ -300,7 +287,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		} elseif ( ! empty( $params['username'] ) && ! empty( $params['password'] ) ) {
 			$headers['auth'] = array( 'username' => $params['username'], 'password' => $params['password'] );
 		} elseif ( null !== $saved_auth ) {
-			// add_post_meta() removes slashes, and the saved value has none.
+			// add_post_meta() removes slashes, and the saved value is already without them.
 			$headers['auth'] = wp_slash( $saved_auth );
 		}
 

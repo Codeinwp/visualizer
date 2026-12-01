@@ -110,10 +110,7 @@ class Test_Visualizer_Json_Headers_Xss extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The editor never prints saved credentials, in any stored form. It says that credentials are saved.
-	 *
-	 * The string form used to reach array_key_exists(), which is a TypeError on
-	 * PHP 8 and took the whole chart editor page down.
+	 * The editor never prints saved credentials, in any stored form, and still renders the credential fields.
 	 *
 	 * @dataProvider saved_credentials
 	 *
