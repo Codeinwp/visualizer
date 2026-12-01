@@ -131,8 +131,56 @@ async function regenerate( modal ) {
 const ROW_COUNT_CODE = 'd3.select( container ).append( "p" ).attr( "class", "rows" ).text( "rows: " + data.length );';
 // The same chart code, failing with more than one row.
 const TOO_MANY_ROWS_CODE = 'if ( data.length > 1 ) { throw new Error( "too many rows" ); } ' + ROW_COUNT_CODE;
+// A generation and a repair each wait two seconds for their job, so their result needs more than the default wait.
+const REPAIR_TIMEOUT_MS = 15000;
 // The same chart code, failing with one row.
 const TOO_FEW_ROWS_CODE = 'if ( data.length < 2 ) { throw new Error( "too few rows" ); } ' + ROW_COUNT_CODE;
+
+/**
+ * Open a chart whose code fails with its one saved row, and upload two rows before the builder repairs the code.
+ * The check of the two rows stays held, so the repair finishes first.
+ *
+ * @param {import('@wordpress/e2e-test-utils-playwright').Admin} admin      Admin utilities.
+ * @param {import('@playwright/test').Page}                      page       Page.
+ * @param {string}                                               repairCode Chart code that the repair returns.
+ * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator, checks: Array<import('@playwright/test').Route>}>} The builder modal, its preview frame and the held check of the two rows.
+ */
+async function repairWithPendingData( admin, page, repairCode ) {
+	await admin.visitAdminPage( 'admin.php?page=visualizer' );
+	await waitForLibraryToLoad( page );
+	const chartId = await saveAIChart( page, TOO_FEW_ROWS_CODE );
+
+	await admin.visitAdminPage( 'admin.php?page=visualizer' );
+	await waitForLibraryToLoad( page );
+
+	// Hold the first preview, so the saved code does not fail before the new data arrives. Hold each code check.
+	const checks = [];
+	let firstPreview = null;
+	await page.route( '**/D3Renderer/build/iframe.js*', async ( route ) => {
+		const frameElement = await route.request().frame().frameElement();
+		const hidden = await frameElement.evaluate( ( el ) => !! el.closest( '[style*="-9999px"]' ) );
+		if ( hidden ) {
+			checks.push( route );
+		} else if ( ! firstPreview ) {
+			firstPreview = route;
+		} else {
+			await route.continue();
+		}
+	} );
+	await mockGeneration( page, { code: repairCode } );
+
+	await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+	const modal = page.locator( '.viz-ai-builder-modal' );
+	await expect.poll( () => firstPreview ).not.toBeNull();
+
+	// New data starts a check of the saved code.
+	await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
+	await expect.poll( () => checks.length ).toBe( 1 );
+
+	// The saved code fails in the preview with the one saved row. That starts the repair.
+	await firstPreview.continue();
+	return { modal, preview: modal.frameLocator( 'iframe[sandbox="allow-scripts"]' ), checks };
+}
 
 test.describe( 'AI Chart Builder preview', () => {
 	test( 'runs saved chart code in the sandbox, not in the admin page', async ( { admin, page } ) => {
@@ -345,51 +393,29 @@ test.describe( 'AI Chart Builder preview', () => {
 		);
 		await regenerate( modal );
 
-		// The generation and the repair each wait two seconds for their job.
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3', { timeout: 15000 } );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3', { timeout: REPAIR_TIMEOUT_MS } );
 		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
 	} );
 
 	test( 'shows data that arrived during a repair with the repaired code', async ( { admin, page } ) => {
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-		const chartId = await saveAIChart( page, TOO_FEW_ROWS_CODE );
+		const { modal, preview, checks } = await repairWithPendingData( admin, page, ROW_COUNT_CODE );
 
-		await admin.visitAdminPage( 'admin.php?page=visualizer' );
-		await waitForLibraryToLoad( page );
-
-		// Hold the first preview, so the saved code does not fail before the new data arrives. Hold each code check.
-		const checks = [];
-		let firstPreview = null;
-		await page.route( '**/D3Renderer/build/iframe.js*', async ( route ) => {
-			const frameElement = await route.request().frame().frameElement();
-			const hidden = await frameElement.evaluate( ( el ) => !! el.closest( '[style*="-9999px"]' ) );
-			if ( hidden ) {
-				checks.push( route );
-			} else if ( ! firstPreview ) {
-				firstPreview = route;
-			} else {
-				await route.continue();
-			}
-		} );
-		await mockGeneration( page, { code: ROW_COUNT_CODE } );
-
-		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
-		const modal = page.locator( '.viz-ai-builder-modal' );
-		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
-		await expect.poll( () => firstPreview ).not.toBeNull();
-
-		// New data starts a check of the saved code.
-		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
-		await expect.poll( () => checks.length ).toBe( 1 );
-
-		// The saved code fails in the preview with the one saved row, and the repair finishes before the data check answers.
-		await firstPreview.continue();
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2', { timeout: REPAIR_TIMEOUT_MS } );
 		await checks[ 0 ].continue();
 		await expect( page.locator( '[style*="-9999px"]' ) ).toHaveCount( 0 );
 
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
+	} );
+
+	test( 'keeps the error of repaired code that fails with data that arrived during the repair', async ( { admin, page } ) => {
+		const { modal, checks } = await repairWithPendingData( admin, page, TOO_MANY_ROWS_CODE );
+
+		await expect( modal ).toContainText( 'Chart error: too many rows', { timeout: REPAIR_TIMEOUT_MS } );
+		await checks[ 0 ].continue();
+		await expect( page.locator( '[style*="-9999px"]' ) ).toHaveCount( 0 );
+
+		await expect( modal ).toContainText( 'Chart error: too many rows' );
+		await expect( modal.getByRole( 'button', { name: 'Fix', exact: true } ) ).toBeVisible();
 	} );
 } );
