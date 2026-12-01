@@ -56,7 +56,22 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 		);
 		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'line' );
 		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'ChartJS' );
-		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_SETTINGS, array() );
+		// The settings that the chart editor reads without a default.
+		$font = array(
+			'fontName'   => '',
+			'fontFamily' => '',
+			'fontSize'   => '',
+		);
+		update_post_meta(
+			$this->chart_id,
+			Visualizer_Plugin::CF_SETTINGS,
+			array(
+				'legend'  => array( 'labels' => $font ),
+				'tooltip' => array( 'intersect' => '' ),
+				'xAxes'   => array( 'scaleLabel' => $font ),
+				'yAxes'   => array( 'scaleLabel' => $font ),
+			)
+		);
 		update_post_meta(
 			$this->chart_id,
 			Visualizer_Plugin::CF_SERIES,
