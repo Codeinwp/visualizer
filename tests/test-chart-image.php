@@ -45,6 +45,37 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * A new image of a chart replaces the old image of that chart.
+	 */
+	public function test_image_save_deletes_the_old_image_of_the_chart() {
+		$chart_id = $this->create_own_chart();
+		$module   = new Visualizer_Module_Chart( Visualizer_Plugin::instance() );
+		$old_id   = $module->save_chart_image( self::PNG, $chart_id );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, $old_id );
+
+		$new_id = $module->save_chart_image( self::PNG, $chart_id );
+
+		$this->assertNull( get_post( $old_id ) );
+		$this->assertInstanceOf( 'WP_Post', get_post( $new_id ) );
+	}
+
+	/**
+	 * A chart that points to the image of another chart does not delete that image.
+	 */
+	public function test_image_save_keeps_the_image_of_another_chart() {
+		$module    = new Visualizer_Module_Chart( Visualizer_Plugin::instance() );
+		$source_id = $this->create_own_chart();
+		$image_id  = $module->save_chart_image( self::PNG, $source_id );
+		$copy_id   = $this->create_own_chart();
+		update_post_meta( $copy_id, Visualizer_Plugin::CF_CHART_IMAGE, $image_id );
+
+		$module->save_chart_image( self::PNG, $copy_id );
+
+		$this->assertInstanceOf( 'WP_Post', get_post( $image_id ) );
+		$this->assertFileExists( get_attached_file( $image_id ) );
+	}
+
+	/**
 	 * A request without the editor nonce does not save a chart image.
 	 */
 	public function test_image_save_needs_the_editor_nonce() {
