@@ -555,7 +555,7 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 						'visualizer-d3-renderer',
 						'vizD3Renderer',
 						array(
-							'iframeJsUrl' => VISUALIZER_ABSURL . 'classes/Visualizer/D3Renderer/build/iframe.js',
+							'iframeJsUrl' => Visualizer_Module::d3_iframe_js_url(),
 						)
 					);
 					$d3_localized = true;

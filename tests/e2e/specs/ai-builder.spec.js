@@ -90,8 +90,42 @@ async function holdCodeChecks( page ) {
 	return held;
 }
 
+/**
+ * Answer the AI generation requests of the builder with a finished job.
+ *
+ * @param {import('@playwright/test').Page} page   Page.
+ * @param {Object}                          output Job output: code, and data_csv when the job extracted data.
+ */
+async function mockGeneration( page, output ) {
+	await page.route( '**/admin-ajax.php', async ( route ) => {
+		const body = route.request().postData() || '';
+		if ( body.includes( 'visualizer-ai-generate' ) ) {
+			await route.fulfill( { json: { success: true, data: { workflow_id: 'e2e' } } } );
+			return;
+		}
+		if ( body.includes( 'visualizer-ai-status' ) ) {
+			await route.fulfill( { json: { success: true, data: { status: 'completed', output } } } );
+			return;
+		}
+		await route.fallback();
+	} );
+}
+
+/**
+ * Ask the builder for a new chart.
+ *
+ * @param {import('@playwright/test').Locator} modal Builder modal.
+ */
+async function regenerate( modal ) {
+	const prompt = modal.getByPlaceholder( 'e.g. Create a grouped bar chart' );
+	await prompt.fill( 'Count the rows' );
+	await prompt.press( 'Enter' );
+}
+
 // Chart code that writes the number of data rows, so a test can see which data the preview used.
 const ROW_COUNT_CODE = 'd3.select( container ).append( "p" ).attr( "class", "rows" ).text( "rows: " + data.length );';
+// The same chart code, failing with more than one row.
+const TOO_MANY_ROWS_CODE = 'if ( data.length > 1 ) { throw new Error( "too many rows" ); } ' + ROW_COUNT_CODE;
 
 test.describe( 'AI Chart Builder preview', () => {
 	test( 'runs saved chart code in the sandbox, not in the admin page', async ( { admin, page } ) => {
@@ -113,6 +147,8 @@ test.describe( 'AI Chart Builder preview', () => {
 		const preview = page.frameLocator( '.viz-ai-builder-modal iframe[sandbox="allow-scripts"]' );
 		await expect( preview.locator( 'svg rect' ) ).toHaveCount( 1 );
 		expect( await page.title() ).toBe( title );
+		// The frame script carries the plugin version, so a browser does not answer with the script of an older version.
+		expect( await page.evaluate( () => window.vizAIBuilder.iframeJsUrl ) ).toMatch( /[?&]ver=\d/ );
 	} );
 
 	test( 'shows the error that the chart code throws', async ( { admin, page } ) => {
@@ -151,6 +187,7 @@ test.describe( 'AI Chart Builder preview', () => {
 			const preview = page.frameLocator( '.viz-ai-builder-modal iframe[sandbox="allow-scripts"]' );
 			await expect( preview.locator( 'svg rect' ) ).toHaveCount( 1 );
 			await expect( page.locator( '.viz-ai-builder-modal' ) ).not.toContainText( 'Chart error' );
+			expect( await page.evaluate( () => window.vizAIBuilder.iframeJsUrl ) ).toMatch( /[?&]ver=\d/ );
 		} finally {
 			await requestUtils.activatePlugin( 'classic-editor' );
 		}
@@ -204,8 +241,7 @@ test.describe( 'AI Chart Builder preview', () => {
 	test( 'drops a data check when code saved with the newer data replaces the chart code', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
 		await waitForLibraryToLoad( page );
-		// The saved code fails with more than one row.
-		const chartId = await saveAIChart( page, 'if ( data.length > 1 ) { throw new Error( "too many rows" ); } ' + ROW_COUNT_CODE );
+		const chartId = await saveAIChart( page, TOO_MANY_ROWS_CODE );
 
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
 		await waitForLibraryToLoad( page );
@@ -232,6 +268,53 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( page.locator( '[style*="-9999px"]' ) ).toHaveCount( 0 );
 
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
+	} );
+
+	test( 'drops a data check when a generated chart replaces the chart code', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		const chartId = await saveAIChart( page, TOO_MANY_ROWS_CODE );
+
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+
+		const checks = await holdCodeChecks( page );
+		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await expect.poll( () => checks.length ).toBe( 1 );
+
+		// A chart that works with the new data is generated before the data check answers.
+		await mockGeneration( page, { code: ROW_COUNT_CODE } );
+		await regenerate( modal );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await checks[ 0 ].continue();
+		await expect( page.locator( '[style*="-9999px"]' ) ).toHaveCount( 0 );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
+	} );
+
+	test( 'checks the data a generated chart brings with the generated code', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		const chartId = await saveAIChart( page, TOO_MANY_ROWS_CODE );
+
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+
+		// The new chart brings three rows. The saved code fails with them, the new code does not.
+		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
+		await regenerate( modal );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
 		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
 	} );
 } );

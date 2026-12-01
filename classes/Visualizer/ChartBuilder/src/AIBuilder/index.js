@@ -335,7 +335,26 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		};
 	}, [ fullScreen, code, series, data ] );
 
-	function handleDataReady( newSeries, newData ) {
+	/**
+	 * Replace the chart code. A pending data check tested the code it replaces, so its result no longer applies.
+	 *
+	 * @param {string} newCode Chart code.
+	 * @param {string} origin  'agent' or 'manual'.
+	 */
+	function replaceCode( newCode, origin ) {
+		dataCheckRef.current++;
+		setCode( newCode );
+		codeOriginRef.current = origin;
+	}
+
+	/**
+	 * Apply new data, and check it with the chart code.
+	 *
+	 * @param {Array}   newSeries   Chart series.
+	 * @param {Array}   newData     Chart rows.
+	 * @param {?string} codeToCheck Chart code to check the data with. Defaults to the current code.
+	 */
+	function handleDataReady( newSeries, newData, codeToCheck = code ) {
 		const nextKey = JSON.stringify( newSeries || [] );
 		const seriesChanged = lastSeriesKeyRef.current && lastSeriesKeyRef.current !== nextKey;
 		const check = ++dataCheckRef.current;
@@ -348,8 +367,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		if ( seriesChanged ) {
 			setDataIncompatible( __( 'The column headers changed. Please regenerate to update the chart.', 'visualizer' ) );
 			setRenderError( null );
-		} else if ( code ) {
-			testD3( code, newSeries, newData ).then( ( err ) => {
+		} else if ( codeToCheck ) {
+			testD3( codeToCheck, newSeries, newData ).then( ( err ) => {
 				if ( check !== dataCheckRef.current ) return;
 				if ( err ) {
 					setDataIncompatible( __( 'These data changes do not match the current chart. Please regenerate to update the preview.', 'visualizer' ) );
@@ -417,14 +436,13 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					const newCode = result.output?.code;
 					const dataCsv = result.output?.data_csv || result.output?.csv || null;
 					if ( ! newCode ) throw new Error( __( 'Generation completed but no code was returned.', 'visualizer' ) );
-					setCode( newCode );
-					codeOriginRef.current = 'agent';
+					replaceCode( newCode, 'agent' );
 					if ( dataCsv && uploadNonce ) {
 						try {
 							const trimmedCsv = String( dataCsv ).trim();
 							const parsed = await uploadCsvString( chartId, uploadNonce, trimmedCsv );
 							setInitialCsvText( trimmedCsv );
-							handleDataReady( parsed.series, parsed.data );
+							handleDataReady( parsed.series, parsed.data, newCode );
 						} catch ( e ) {
 							setPreviewSeries( series );
 							setPreviewData( data );
@@ -487,8 +505,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 				if ( status === 'completed' ) {
 					const newCode = result.output?.code;
 					if ( ! newCode ) throw new Error( __( 'Fix completed but no code was returned.', 'visualizer' ) );
-					setCode( newCode );
-					codeOriginRef.current = 'agent';
+					replaceCode( newCode, 'agent' );
 					setRenderError( null );
 					return;
 				}
@@ -559,10 +576,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 				setEditorError( err );
 				return;
 			}
-			// The saved code was tested with the latest data, so a pending data check for the older code no longer applies.
-			dataCheckRef.current++;
-			setCode( draftCode );
-			codeOriginRef.current = 'manual';
+			replaceCode( draftCode, 'manual' );
 			setPreviewSeries( series );
 			setPreviewData( data );
 			setDataIncompatible( null );
