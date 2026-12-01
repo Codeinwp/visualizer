@@ -879,15 +879,45 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Tells whether the current user can read the stored rows of a chart.
+	 *
+	 * A post-type chart of the Pro plugin stores post titles and meta values of posts in any status.
+	 * A published chart shows its rows to everyone who can see it. The rows of an unpublished chart are for
+	 * users who can read every post of the type: the post type has an admin screen, and the user can edit
+	 * its posts of other users and read its private posts. This is the rule the Pro plugin has for the query.
+	 *
+	 * @param int $chart_id The chart ID, or the ID of a chart revision.
+	 * @return bool
+	 */
+	public static function can_read_chart_rows( $chart_id ) {
+		$filter_config = get_post_meta( $chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, true );
+		$parent_id     = wp_is_post_revision( $chart_id );
+		if ( empty( $filter_config ) || 'publish' === get_post_status( $parent_id ? $parent_id : $chart_id ) ) {
+			return true;
+		}
+
+		$post_type = is_array( $filter_config ) && isset( $filter_config['type'] ) && is_string( $filter_config['type'] ) ? get_post_type_object( $filter_config['type'] ) : null;
+		return $post_type instanceof WP_Post_Type
+			&& $post_type->show_ui
+			&& current_user_can( $post_type->cap->edit_others_posts )
+			&& current_user_can( $post_type->cap->read_private_posts );
+	}
+
+	/**
 	 * Gets the chart content after common manipulations.
 	 *
 	 * @param WP_Post|object $chart      The chart post.
 	 * @param string         $type       The chart type passed to the data filter.
 	 * @param bool           $run_filter Whether to run the chart data filter.
 	 * @param bool           $sanitize   Whether to prepare the cells for HTML-capable renderers; exports and editors need the stored values.
-	 * @return mixed The chart data.
+	 * @return mixed The chart data; an empty array when the current user cannot read the stored rows.
 	 */
 	public static function get_chart_data( $chart, $type, $run_filter = true, $sanitize = true ) {
+		// A chart object that is not a saved post has no ID and no saved post-type query.
+		if ( isset( $chart->ID ) && ! self::can_read_chart_rows( $chart->ID ) ) {
+			return array();
+		}
+
 		// change HTML entities
 		$post_content = html_entity_decode( htmlentities( $chart->post_content ) );
 		$post_content = preg_replace_callback(

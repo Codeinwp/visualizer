@@ -1,0 +1,253 @@
+<?php
+/**
+ * WordPress unit test plugin.
+ *
+ * @package     visualizer
+ * @subpackage  Tests
+ */
+
+/**
+ * Test that each reader gives the stored rows of an unpublished post-type chart only to a user who can read every post of the type.
+ */
+class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
+
+	/**
+	 * A stored cell that only a user who passes the rule may read.
+	 *
+	 * @var string
+	 */
+	const PRIVATE_CELL = 'Private post title 4f1c';
+
+	/**
+	 * The chart owner: an Author, who cannot read the private posts of other users.
+	 *
+	 * @var int
+	 */
+	private $author_id;
+
+	/**
+	 * An Editor, who can read every post.
+	 *
+	 * @var int
+	 */
+	private $editor_id;
+
+	/**
+	 * The unpublished post-type chart of the Author.
+	 *
+	 * @var int
+	 */
+	private $chart_id;
+
+	/**
+	 * Create the users and the chart.
+	 */
+	public function set_up() {
+		parent::set_up();
+		$this->author_id = $this->factory->user->create( array( 'role' => 'author' ) );
+		$this->editor_id = $this->factory->user->create( array( 'role' => 'editor' ) );
+		$this->chart_id  = $this->factory->post->create(
+			array(
+				'post_type'    => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'  => 'draft',
+				'post_author'  => $this->author_id,
+				'post_content' => serialize( array( array( self::PRIVATE_CELL, 1 ) ) ),
+			)
+		);
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'line' );
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'ChartJS' );
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_SETTINGS, array() );
+		update_post_meta(
+			$this->chart_id,
+			Visualizer_Plugin::CF_SERIES,
+			array(
+				array(
+					'label' => 'x',
+					'type'  => 'string',
+				),
+				array(
+					'label' => 'y',
+					'type'  => 'number',
+				),
+			)
+		);
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
+
+		// The library gives the chart data to this script. Its admin page registers it.
+		if ( ! wp_script_is( 'visualizer-library', 'registered' ) ) {
+			wp_register_script( 'visualizer-library', 'https://example.com/library.js', array(), '1', true );
+		}
+	}
+
+	/**
+	 * The readers of the stored rows.
+	 *
+	 * @return array<string, array{0: string}> The name of the method that returns what a reader gives to the current user.
+	 */
+	public function readers() {
+		return array(
+			'block editor field' => array( 'read_block_field' ),
+			'get-chart ability'  => array( 'read_ability' ),
+			'export'             => array( 'read_export' ),
+			'shortcode'          => array( 'read_shortcode' ),
+			'chart editor'       => array( 'read_chart_editor' ),
+			'chart library'      => array( 'read_library' ),
+		);
+	}
+
+	/**
+	 * A reader gives the rows of the unpublished chart to the Editor, and not to the Author who owns the chart.
+	 * After the chart is published, the Author gets them too.
+	 *
+	 * @dataProvider readers
+	 *
+	 * @param string $reader The method that reads.
+	 */
+	public function test_reader_gives_unpublished_rows_only_to_a_user_who_passes_the_rule( $reader ) {
+		wp_set_current_user( $this->editor_id );
+		$this->assertStringContainsString( self::PRIVATE_CELL, $this->$reader() );
+
+		wp_set_current_user( $this->author_id );
+		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->$reader() );
+
+		wp_publish_post( $this->chart_id );
+		$this->assertStringContainsString( self::PRIVATE_CELL, $this->$reader() );
+	}
+
+	/**
+	 * The rule holds for a chart without a usable post type, and does not touch a chart without a post-type query.
+	 */
+	public function test_rule_needs_a_post_type_with_an_admin_screen() {
+		wp_set_current_user( $this->editor_id );
+
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'revision' ) );
+		$this->assertFalse( Visualizer_Module::can_read_chart_rows( $this->chart_id ) );
+
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, 'broken' );
+		$this->assertFalse( Visualizer_Module::can_read_chart_rows( $this->chart_id ) );
+
+		delete_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG );
+		wp_set_current_user( $this->author_id );
+		$this->assertStringContainsString( self::PRIVATE_CELL, $this->read_block_field() );
+	}
+
+	/**
+	 * A revision of a published chart follows the status of the chart.
+	 */
+	public function test_revision_follows_the_status_of_its_chart() {
+		wp_set_current_user( $this->author_id );
+		$revision_id = $this->factory->post->create(
+			array(
+				'post_type'   => 'revision',
+				'post_status' => 'inherit',
+				'post_parent' => $this->chart_id,
+				'post_name'   => $this->chart_id . '-revision-v1',
+			)
+		);
+		// update_post_meta() writes to the chart, not to its revision.
+		update_metadata( 'post', $revision_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
+
+		$this->assertFalse( Visualizer_Module::can_read_chart_rows( $revision_id ) );
+
+		wp_publish_post( $this->chart_id );
+		$this->assertTrue( Visualizer_Module::can_read_chart_rows( $revision_id ) );
+	}
+
+	/**
+	 * Read the REST field of the block editor.
+	 *
+	 * @return string
+	 */
+	private function read_block_field() {
+		return (string) wp_json_encode( Visualizer_Gutenberg_Block::get_instance()->get_visualizer_data( array( 'id' => $this->chart_id ) ) );
+	}
+
+	/**
+	 * Read the chart through the get-chart ability.
+	 *
+	 * @return string
+	 */
+	private function read_ability() {
+		$module = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Abilities::NAME );
+		return (string) wp_json_encode( $module->executeGetChart( array( 'chart_id' => $this->chart_id ) ) );
+	}
+
+	/**
+	 * Read the CSV export of the chart.
+	 *
+	 * @return string
+	 */
+	private function read_export() {
+		$module = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Chart::NAME );
+		return (string) wp_json_encode( $module->_getDataAs( $this->chart_id, 'csv' ) );
+	}
+
+	/**
+	 * Render the shortcode of the chart and read the charts that the front end collected for the page scripts.
+	 *
+	 * @return string
+	 */
+	private function read_shortcode() {
+		do_shortcode( '[visualizer id="' . $this->chart_id . '"]' );
+
+		$charts = new ReflectionProperty( Visualizer_Module_Frontend::class, '_charts' );
+		$charts->setAccessible( true );
+		$module = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Frontend::NAME );
+		$data   = (string) wp_json_encode( $charts->getValue( $module ) );
+		$charts->setValue( $module, array() );
+		return $data;
+	}
+
+	/**
+	 * Open the chart editor and read its page.
+	 *
+	 * @return string
+	 */
+	private function read_chart_editor() {
+		$_GET     = array(
+			'chart' => $this->chart_id,
+			'tab'   => 'settings',
+			'nonce' => wp_create_nonce(),
+		);
+		$_REQUEST = $_GET;
+		$this->_last_response = '';
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_EDIT_CHART );
+		} catch ( WPAjaxDieContinueException $e ) {
+			// Expected after the page is printed.
+			unset( $e );
+		} catch ( WPAjaxDieStopException $e ) {
+			unset( $e );
+		}
+		return $this->_last_response . $this->script_data();
+	}
+
+	/**
+	 * Render the chart library and read the chart data that it gives to the page scripts.
+	 *
+	 * @return string
+	 */
+	private function read_library() {
+		$_GET = array();
+		ob_start();
+		Visualizer_Plugin::instance()->getModule( Visualizer_Module_Admin::NAME )->renderLibraryPage();
+		ob_end_clean();
+		return $this->script_data();
+	}
+
+	/**
+	 * Collect the data that the registered scripts get, and forget it for the next read.
+	 *
+	 * @return string
+	 */
+	private function script_data() {
+		$data = '';
+		foreach ( wp_scripts()->registered as $script ) {
+			if ( ! empty( $script->extra['data'] ) ) {
+				$data .= $script->extra['data'];
+				unset( $script->extra['data'] );
+			}
+		}
+		return $data;
+	}
+}
