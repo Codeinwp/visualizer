@@ -345,11 +345,12 @@ test.describe( 'AI Chart Builder preview', () => {
 		);
 		await regenerate( modal );
 
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
+		// The generation and the repair each wait two seconds for their job.
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3', { timeout: 15000 } );
 		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
 	} );
 
-	test( 'checks data that arrived during a repair with the repaired code', async ( { admin, page } ) => {
+	test( 'shows data that arrived during a repair with the repaired code', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
 		await waitForLibraryToLoad( page );
 		const chartId = await saveAIChart( page, TOO_FEW_ROWS_CODE );
@@ -384,9 +385,9 @@ test.describe( 'AI Chart Builder preview', () => {
 
 		// The saved code fails in the preview with the one saved row, and the repair finishes before the data check answers.
 		await firstPreview.continue();
-		await expect.poll( () => checks.length ).toBe( 2 );
-		await checks[ 1 ].continue();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 		await checks[ 0 ].continue();
+		await expect( page.locator( '[style*="-9999px"]' ) ).toHaveCount( 0 );
 
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
