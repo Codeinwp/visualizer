@@ -209,6 +209,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	// Each code check is asynchronous. A check applies its result only while it is the latest of its kind.
 	const dataCheckRef = useRef( 0 );
 	const saveCheckRef = useRef( 0 );
+	// The data of the data check that has no answer yet.
+	const pendingDataRef = useRef( null );
 	const isLocked = generating || fixing;
 	const canGenerate = !! prompt?.trim() && ! generating && ! fixing;
 
@@ -340,24 +342,54 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	 *
 	 * @param {string} newCode Chart code.
 	 * @param {string} origin  'agent' or 'manual'.
+	 * @return {?{series: Array, data: Array}} The data of the dropped check, or null when no check was pending.
 	 */
 	function replaceCode( newCode, origin ) {
+		const pending = pendingDataRef.current;
 		dataCheckRef.current++;
+		pendingDataRef.current = null;
 		setCode( newCode );
 		codeOriginRef.current = origin;
+		return pending;
 	}
 
 	/**
-	 * Apply new data, and check it with the chart code.
+	 * Check data with chart code out of sight. Show the data when the code works with it, otherwise warn.
 	 *
-	 * @param {Array}   newSeries   Chart series.
-	 * @param {Array}   newData     Chart rows.
-	 * @param {?string} codeToCheck Chart code to check the data with. Defaults to the current code.
+	 * @param {Array}  newSeries   Chart series.
+	 * @param {Array}  newData     Chart rows.
+	 * @param {string} codeToCheck Chart code.
 	 */
-	function handleDataReady( newSeries, newData, codeToCheck = code ) {
+	function checkData( newSeries, newData, codeToCheck ) {
+		const check = ++dataCheckRef.current;
+		pendingDataRef.current = { series: newSeries, data: newData };
+		testD3( codeToCheck, newSeries, newData ).then( ( err ) => {
+			if ( check !== dataCheckRef.current ) return;
+			pendingDataRef.current = null;
+			if ( err ) {
+				setDataIncompatible( __( 'These data changes do not match the current chart. Please regenerate to update the preview.', 'visualizer' ) );
+				setRenderError( null );
+			} else {
+				setPreviewSeries( newSeries );
+				setPreviewData( newData );
+				setDataIncompatible( null );
+			}
+		} );
+	}
+
+	/**
+	 * Apply new data. Data that the user brings is checked with the chart code before the preview shows it.
+	 *
+	 * @param {Array}   newSeries Chart series.
+	 * @param {Array}   newData   Chart rows.
+	 * @param {boolean} generated True when the data comes with a generated chart. The preview then runs the new
+	 *                            code with it, so a chart that fails is reported there and repaired.
+	 */
+	function handleDataReady( newSeries, newData, generated = false ) {
 		const nextKey = JSON.stringify( newSeries || [] );
 		const seriesChanged = lastSeriesKeyRef.current && lastSeriesKeyRef.current !== nextKey;
-		const check = ++dataCheckRef.current;
+		dataCheckRef.current++;
+		pendingDataRef.current = null;
 		// A pending save check tested the code with the older data, so its result no longer applies.
 		saveCheckRef.current++;
 		setSeries( newSeries );
@@ -367,18 +399,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		if ( seriesChanged ) {
 			setDataIncompatible( __( 'The column headers changed. Please regenerate to update the chart.', 'visualizer' ) );
 			setRenderError( null );
-		} else if ( codeToCheck ) {
-			testD3( codeToCheck, newSeries, newData ).then( ( err ) => {
-				if ( check !== dataCheckRef.current ) return;
-				if ( err ) {
-					setDataIncompatible( __( 'These data changes do not match the current chart. Please regenerate to update the preview.', 'visualizer' ) );
-					setRenderError( null );
-				} else {
-					setPreviewSeries( newSeries );
-					setPreviewData( newData );
-					setDataIncompatible( null );
-				}
-			} );
+		} else if ( code && ! generated ) {
+			checkData( newSeries, newData, code );
 		} else {
 			setPreviewSeries( newSeries );
 			setPreviewData( newData );
@@ -442,7 +464,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 							const trimmedCsv = String( dataCsv ).trim();
 							const parsed = await uploadCsvString( chartId, uploadNonce, trimmedCsv );
 							setInitialCsvText( trimmedCsv );
-							handleDataReady( parsed.series, parsed.data, newCode );
+							handleDataReady( parsed.series, parsed.data, true );
 						} catch ( e ) {
 							setPreviewSeries( series );
 							setPreviewData( data );
@@ -505,7 +527,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 				if ( status === 'completed' ) {
 					const newCode = result.output?.code;
 					if ( ! newCode ) throw new Error( __( 'Fix completed but no code was returned.', 'visualizer' ) );
-					replaceCode( newCode, 'agent' );
+					const pending = replaceCode( newCode, 'agent' );
+					// Data that arrived during the repair was not checked with the repaired code.
+					if ( pending ) checkData( pending.series, pending.data, newCode );
 					setRenderError( null );
 					return;
 				}

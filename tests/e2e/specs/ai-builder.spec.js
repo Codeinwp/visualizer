@@ -74,7 +74,7 @@ async function saveAIChart( page, code, csv = 'a,b\nstring,number\nx,1' ) {
  * The visible preview frames load at once.
  *
  * @param {import('@playwright/test').Page} page Page.
- * @return {Array<import('@playwright/test').Route>} The held requests, in the order the checks started.
+ * @return {Promise<Array<import('@playwright/test').Route>>} The held requests, in the order the checks started.
  */
 async function holdCodeChecks( page ) {
 	const held = [];
@@ -91,19 +91,24 @@ async function holdCodeChecks( page ) {
 }
 
 /**
- * Answer the AI generation requests of the builder with a finished job.
+ * Answer the AI generation requests of the builder with finished jobs.
  *
- * @param {import('@playwright/test').Page} page   Page.
- * @param {Object}                          output Job output: code, and data_csv when the job extracted data.
+ * @param {import('@playwright/test').Page} page    Page.
+ * @param {...Object}                       outputs Job outputs, one for each request in turn; the last one answers
+ *                                                  every later request. An output has code, and data_csv when the
+ *                                                  job extracted data.
  */
-async function mockGeneration( page, output ) {
+async function mockGeneration( page, ...outputs ) {
+	let requests = 0;
 	await page.route( '**/admin-ajax.php', async ( route ) => {
 		const body = route.request().postData() || '';
 		if ( body.includes( 'visualizer-ai-generate' ) ) {
+			requests++;
 			await route.fulfill( { json: { success: true, data: { workflow_id: 'e2e' } } } );
 			return;
 		}
 		if ( body.includes( 'visualizer-ai-status' ) ) {
+			const output = outputs[ Math.min( requests, outputs.length ) - 1 ];
 			await route.fulfill( { json: { success: true, data: { status: 'completed', output } } } );
 			return;
 		}
@@ -126,6 +131,8 @@ async function regenerate( modal ) {
 const ROW_COUNT_CODE = 'd3.select( container ).append( "p" ).attr( "class", "rows" ).text( "rows: " + data.length );';
 // The same chart code, failing with more than one row.
 const TOO_MANY_ROWS_CODE = 'if ( data.length > 1 ) { throw new Error( "too many rows" ); } ' + ROW_COUNT_CODE;
+// The same chart code, failing with one row.
+const TOO_FEW_ROWS_CODE = 'if ( data.length < 2 ) { throw new Error( "too few rows" ); } ' + ROW_COUNT_CODE;
 
 test.describe( 'AI Chart Builder preview', () => {
 	test( 'runs saved chart code in the sandbox, not in the admin page', async ( { admin, page } ) => {
@@ -315,6 +322,73 @@ test.describe( 'AI Chart Builder preview', () => {
 		await regenerate( modal );
 
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
+		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
+	} );
+
+	test( 'repairs a generated chart that fails with the data it brings', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		const chartId = await saveAIChart( page, ROW_COUNT_CODE );
+
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+
+		// The new chart brings three rows and code that fails. The repair request gets code that works.
+		await mockGeneration(
+			page,
+			{ code: 'throw new Error( "boom" );', data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' },
+			{ code: ROW_COUNT_CODE }
+		);
+		await regenerate( modal );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
+		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
+	} );
+
+	test( 'checks data that arrived during a repair with the repaired code', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		const chartId = await saveAIChart( page, TOO_FEW_ROWS_CODE );
+
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+
+		// Hold the first preview, so the saved code does not fail before the new data arrives. Hold each code check.
+		const checks = [];
+		let firstPreview = null;
+		await page.route( '**/D3Renderer/build/iframe.js*', async ( route ) => {
+			const frameElement = await route.request().frame().frameElement();
+			const hidden = await frameElement.evaluate( ( el ) => !! el.closest( '[style*="-9999px"]' ) );
+			if ( hidden ) {
+				checks.push( route );
+			} else if ( ! firstPreview ) {
+				firstPreview = route;
+			} else {
+				await route.continue();
+			}
+		} );
+		await mockGeneration( page, { code: ROW_COUNT_CODE } );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
+		await expect.poll( () => firstPreview ).not.toBeNull();
+
+		// New data starts a check of the saved code.
+		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await expect.poll( () => checks.length ).toBe( 1 );
+
+		// The saved code fails in the preview with the one saved row, and the repair finishes before the data check answers.
+		await firstPreview.continue();
+		await expect.poll( () => checks.length ).toBe( 2 );
+		await checks[ 1 ].continue();
+		await checks[ 0 ].continue();
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
 	} );
 } );
