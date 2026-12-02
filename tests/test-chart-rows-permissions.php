@@ -199,45 +199,50 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * The comparison does not give the rows of an older revision with a post-type query after the chart got other data.
+	 * The comparison of two revisions does not give the rows of the older one after the chart got other data.
 	 */
 	public function test_revision_comparison_keeps_the_rows_of_an_older_revision() {
-		$revision_id = $this->factory->post->create(
+		$older_id = $this->create_revision( '2020-01-01 00:00:00', get_post_field( 'post_content', $this->chart_id, 'raw' ) );
+		$newer_id = $this->create_revision( '2021-01-01 00:00:00', 'other data' );
+		// update_post_meta() writes to the chart, not to its revision.
+		update_metadata( 'post', $older_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
+
+		wp_set_current_user( $this->editor_id );
+		$this->assertStringContainsString( self::PRIVATE_CELL, $this->read_revision_comparison( $older_id, $newer_id ) );
+
+		wp_set_current_user( $this->author_id );
+		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->read_revision_comparison( $older_id, $newer_id ) );
+	}
+
+	/**
+	 * Create a revision of the chart.
+	 *
+	 * @param string $date    The date of the revision.
+	 * @param string $content The content of the revision.
+	 * @return int
+	 */
+	private function create_revision( $date, $content ) {
+		return $this->factory->post->create(
 			array(
 				'post_type'    => 'revision',
 				'post_status'  => 'inherit',
 				'post_parent'  => $this->chart_id,
-				'post_name'    => $this->chart_id . '-revision-v1',
-				'post_content' => get_post_field( 'post_content', $this->chart_id, 'raw' ),
-				// WordPress takes the revision with the later date as the newer side.
-				'post_date'    => '2020-01-01 00:00:00',
+				'post_content' => $content,
+				'post_date'    => $date,
 			)
 		);
-		update_metadata( 'post', $revision_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
-		delete_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG );
-		wp_update_post(
-			array(
-				'ID'           => $this->chart_id,
-				'post_content' => 'other data',
-			)
-		);
-
-		wp_set_current_user( $this->editor_id );
-		$this->assertStringContainsString( self::PRIVATE_CELL, $this->read_revision_comparison( $revision_id ) );
-
-		wp_set_current_user( $this->author_id );
-		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->read_revision_comparison( $revision_id ) );
 	}
 
 	/**
-	 * Compare the chart with an older revision, as the revisions screen does through `wp_ajax_get_revision_diffs()`.
+	 * Compare two versions of the chart, as the revisions screen does through `wp_ajax_get_revision_diffs()`.
 	 *
 	 * @param int $compare_from The ID of the older revision, or 0 for none.
+	 * @param int $compare_to   The ID of the newer revision, or 0 for the chart.
 	 * @return string
 	 */
-	private function read_revision_comparison( $compare_from = 0 ) {
+	private function read_revision_comparison( $compare_from = 0, $compare_to = 0 ) {
 		require_once ABSPATH . 'wp-admin/includes/revision.php';
-		return (string) wp_json_encode( wp_get_revision_ui_diff( $this->chart_id, $compare_from, $this->chart_id ) );
+		return (string) wp_json_encode( wp_get_revision_ui_diff( $this->chart_id, $compare_from, $compare_to ? $compare_to : $this->chart_id ) );
 	}
 
 	/**
