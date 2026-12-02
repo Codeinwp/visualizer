@@ -157,12 +157,6 @@ parameters:
 			path: classes/Visualizer/Module.php
 
 		-
-			message: '#^Method Visualizer_Module\:\:_getImage\(\) should return string but returns array\<string, string\>\.$#'
-			identifier: return.type
-			count: 1
-			path: classes/Visualizer/Module.php
-
-		-
 			message: '#^Method Visualizer_Module\:\:can_show_feature\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
