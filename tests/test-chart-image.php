@@ -60,6 +60,21 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * A new image of a chart also replaces the old image after a user edited it, which gives its file a suffix.
+	 */
+	public function test_image_save_deletes_the_edited_old_image_of_the_chart() {
+		$chart_id = $this->create_own_chart();
+		$module   = new Visualizer_Module_Chart( Visualizer_Plugin::instance() );
+		$old_id   = $module->save_chart_image( self::PNG, $chart_id );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, $old_id );
+		update_attached_file( $old_id, str_replace( '.png', '-e1700000000000.png', (string) get_attached_file( $old_id ) ) );
+
+		$module->save_chart_image( self::PNG, $chart_id );
+
+		$this->assertNull( get_post( $old_id ) );
+	}
+
+	/**
 	 * A chart that points to the image of another chart does not delete that image.
 	 */
 	public function test_image_save_keeps_the_image_of_another_chart() {
