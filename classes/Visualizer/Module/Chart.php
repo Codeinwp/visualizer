@@ -875,6 +875,10 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				if ( isset( $existing['colors'] ) && is_array( $existing['colors'] ) && ! isset( $post_settings['colors'] ) ) {
 					$post_settings['colors'] = $existing['colors'];
 				}
+				// The sidebar builds the slice fields from the rows, so a user who cannot read the rows posts none.
+				if ( isset( $existing['slices'] ) && ! isset( $post_settings['slices'] ) && ! self::can_read_chart_rows( $this->_chart->ID ) ) {
+					$post_settings['slices'] = $existing['slices'];
+				}
 				$post_settings = $this->sanitizeSettings( $post_settings );
 				update_post_meta( $this->_chart->ID, Visualizer_Plugin::CF_SETTINGS, $post_settings );
 

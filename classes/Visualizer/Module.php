@@ -926,8 +926,9 @@ class Visualizer_Module {
 			return;
 		}
 		$image_id = self::get_chart_image_id( $chart_id );
-		if ( $image_id ) {
-			wp_delete_attachment( $image_id, true );
+		// An image that WordPress did not delete keeps its meta, so a later call finds it.
+		if ( $image_id && ! wp_delete_attachment( $image_id, true ) ) {
+			return;
 		}
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE );
 	}

@@ -482,6 +482,79 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 
 		update_metadata( 'post', $this->create_revision( '2020-01-01 00:00:00', '' ), Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
 		$this->assertSame( $image_id, Visualizer_Module::get_chart_image_id( $this->chart_id ) );
+
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
+		$this->assertSame( 0, Visualizer_Module::get_chart_image_id( $this->chart_id ) );
+	}
+
+	/**
+	 * An image that WordPress did not delete keeps its meta, so the next change of the chart deletes it.
+	 */
+	public function test_image_that_is_not_deleted_keeps_its_meta() {
+		$image_id = $this->save_image_of_published_chart();
+		add_filter( 'pre_delete_attachment', '__return_false' );
+		wp_update_post(
+			array(
+				'ID'          => $this->chart_id,
+				'post_status' => 'draft',
+			)
+		);
+		$this->assertSame( $image_id, Visualizer_Module::get_chart_image_id( $this->chart_id ) );
+
+		remove_filter( 'pre_delete_attachment', '__return_false' );
+		wp_update_post(
+			array(
+				'ID'          => $this->chart_id,
+				'post_status' => 'pending',
+			)
+		);
+		$this->assertSame( 404, $this->read_image_as_visitor( $image_id ) );
+	}
+
+	/**
+	 * XML-RPC gives the chart and its revisions only to a user who can read the rows.
+	 */
+	public function test_xmlrpc_gives_rows_only_to_a_user_who_passes_the_rule() {
+		require_once ABSPATH . WPINC . '/class-IXR.php';
+		require_once ABSPATH . WPINC . '/class-wp-xmlrpc-server.php';
+		$this->create_revision( '2020-01-01 00:00:00', get_post_field( 'post_content', $this->chart_id, 'raw' ) );
+
+		$this->assertStringContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->editor_id, 'wp_getPost' ) );
+		$this->assertStringContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->editor_id, 'wp_getRevisions' ) );
+		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->author_id, 'wp_getPost' ) );
+		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->author_id, 'wp_getRevisions' ) );
+	}
+
+	/**
+	 * Call an XML-RPC method for the chart.
+	 *
+	 * @param int    $user_id The user who calls.
+	 * @param string $method  The method of the XML-RPC server.
+	 * @return string
+	 */
+	private function read_xmlrpc( $user_id, $method ) {
+		$server = new wp_xmlrpc_server();
+		return (string) wp_json_encode( $server->$method( array( 1, get_userdata( $user_id )->user_login, 'password', $this->chart_id ) ) );
+	}
+
+	/**
+	 * The sidebar of a pie chart builds the slice settings from the rows. A settings save of a user who cannot
+	 * read the rows keeps the stored slices.
+	 */
+	public function test_settings_save_keeps_the_slices_for_a_user_who_cannot_read_the_rows() {
+		$slices   = array( array( 'color' => '#111111' ) );
+		$settings = get_post_meta( $this->chart_id, Visualizer_Plugin::CF_SETTINGS, true );
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_SETTINGS, array_merge( $settings, array( 'slices' => $slices ) ) );
+
+		wp_set_current_user( $this->author_id );
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = array( 'title' => 'Saved by the Author' );
+		$this->read_chart_editor();
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+
+		$saved = get_post_meta( $this->chart_id, Visualizer_Plugin::CF_SETTINGS, true );
+		$this->assertSame( 'Saved by the Author', $saved['title'] );
+		$this->assertSame( $slices, $saved['slices'] );
 	}
 
 	/**

@@ -72,6 +72,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addFilter( 'wp_get_revision_ui_diff', 'remove_unreadable_rows_from_revision_diff', 10, 3 );
 		$this->_addFilter( Visualizer_Plugin::FILTER_GET_CHART_SETTINGS, 'remove_image_of_unreadable_rows', 10, 2 );
 		$this->_addAction( 'transition_post_status', 'delete_image_after_status_change', null, 10, 3 );
+		$this->_addAction( 'xmlrpc_call', 'restrict_xmlrpc_to_readable_rows' );
 		$this->_addAction( 'added_post_meta', 'delete_image_after_query_change', null, 10, 3 );
 		$this->_addAction( 'updated_post_meta', 'delete_image_after_query_change', null, 10, 3 );
 		$this->_addFilter( 'map_meta_cap', 'deny_json_headers_meta_caps', 10, 4 );
@@ -355,6 +356,38 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 			unset( $settings['chart-img'] );
 		}
 		return $settings;
+	}
+
+	/**
+	 * Applies the rule for the stored rows to an XML-RPC request.
+	 *
+	 * The XML-RPC methods of WordPress return the content of each post that its user can edit, and the content
+	 * of a chart is its rows. No screen of the plugin uses XML-RPC.
+	 *
+	 * @return void
+	 */
+	public function restrict_xmlrpc_to_readable_rows() {
+		$this->_addFilter( 'map_meta_cap', 'deny_chart_with_unreadable_rows', 10, 4 );
+	}
+
+	/**
+	 * Refuses the edit of a chart, or of a chart revision, for a user who cannot read its rows.
+	 *
+	 * @param string[] $caps    The primitive capabilities that the user needs.
+	 * @param string   $cap     The capability that is checked.
+	 * @param int      $user_id The user ID.
+	 * @param mixed[]  $args    The arguments of the check: the post ID comes first.
+	 * @return string[]
+	 */
+	public function deny_chart_with_unreadable_rows( $caps, $cap, $user_id, $args ) {
+		if ( 'edit_post' !== $cap || empty( $args[0] ) ) {
+			return $caps;
+		}
+		$parent_id = wp_is_post_revision( $args[0] );
+		if ( Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $parent_id ? $parent_id : $args[0] ) && ! self::can_read_chart_rows( $args[0] ) ) {
+			$caps[] = 'do_not_allow';
+		}
+		return $caps;
 	}
 
 	/**
