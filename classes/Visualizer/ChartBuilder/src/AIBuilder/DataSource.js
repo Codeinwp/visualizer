@@ -227,7 +227,11 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		}
 		const t = setTimeout( () => {
 			lastCsvRef.current = trimmed;
-			runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ), ( r ) => onDataReady( r.series, r.data ) );
+			runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ).catch( ( e ) => {
+				// The server does not hold this text, so the editor can upload it again.
+				if ( lastCsvRef.current === trimmed ) lastCsvRef.current = null;
+				throw e;
+			} ), ( r ) => onDataReady( r.series, r.data ) );
 		}, 700 );
 		return () => clearTimeout( t );
 	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps

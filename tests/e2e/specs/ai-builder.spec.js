@@ -722,7 +722,7 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
 	} );
 
-	test( 'uploads an edit after the same import ran twice', async ( { admin, page } ) => {
+	test( 'uploads the saved text again after an import', async ( { admin, page } ) => {
 		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await page.route( '**/admin-ajax.php', async ( route ) => {
 			if ( ( route.request().postData() || '' ).includes( 'file_url' ) ) {
@@ -733,13 +733,13 @@ test.describe( 'AI Chart Builder preview', () => {
 		} );
 
 		const csv = modal.locator( 'textarea' ).first();
+		const saved = await csv.inputValue();
 		await importUrl( page, modal );
 		await expect( csv ).toHaveValue( IMPORTED_CSV );
-		await importUrl( page, modal );
-		await expect( csv ).toHaveValue( IMPORTED_CSV );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 
-		await csv.fill( IMPORTED_CSV + '\nz,3' );
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
+		await csv.fill( saved );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
 	} );
 
 	test( 'locks the data source during an import', async ( { admin, page } ) => {
