@@ -330,7 +330,7 @@ class Visualizer_Gutenberg_Block {
 		$data['visualizer-data'] = Visualizer_Module::sanitize_chart_data(
 			apply_filters(
 				Visualizer_Plugin::FILTER_GET_CHART_DATA,
-				Visualizer_Module::decode_content( html_entity_decode( get_post_field( 'post_content', $post_id, 'raw' ) ) ),
+				Visualizer_Module::can_read_chart_rows( $post_id ) ? Visualizer_Module::decode_content( html_entity_decode( get_post_field( 'post_content', $post_id, 'raw' ) ) ) : array(),
 				$post_id,
 				$data['visualizer-chart-type']
 			)
@@ -427,6 +427,10 @@ class Visualizer_Gutenberg_Block {
 		if ( ! empty( $json_url ) ) {
 			$data['visualizer-json-schedule'] = $json_schedule;
 			$data['visualizer-json-url'] = $json_url;
+			// The saved credentials stay on the server.
+			if ( is_array( $json_headers ) ) {
+				unset( $json_headers['auth'], $json_headers['auth_url'] );
+			}
 			$data['visualizer-json-headers'] = $json_headers;
 			$data['visualizer-json-root'] = $json_root;
 

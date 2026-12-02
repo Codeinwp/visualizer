@@ -384,7 +384,7 @@ class Visualizer_Remote_Fetch {
 	 * @param string $second Second URL.
 	 * @return bool
 	 */
-	private static function same_origin( $first, $second ) {
+	public static function same_origin( $first, $second ) {
 		$first  = wp_parse_url( $first );
 		$second = wp_parse_url( $second );
 		if ( ! is_array( $first ) || ! is_array( $second ) || empty( $first['scheme'] ) || empty( $first['host'] ) || empty( $second['scheme'] ) || empty( $second['host'] ) ) {
