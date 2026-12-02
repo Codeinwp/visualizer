@@ -122,6 +122,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	const fileInputRef = useRef( null );
 	// Skip the initial auto-upload only when editing existing data.
 	const skipUploadRef = useRef( !! initialCsvText );
+	const uploadSeqRef  = useRef( 0 );
 
 	// URL
 	const [ fileUrl, setFileUrl ] = useState( '' );
@@ -208,7 +209,8 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	// Populate manual textarea from initialCsvText (edit mode), without triggering upload.
 	useEffect( () => {
 		if ( ! initialCsvText ) return;
-		skipUploadRef.current = true;
+		// Text that equals the current text starts no upload, so it has nothing to skip.
+		if ( initialCsvText !== csvText ) skipUploadRef.current = true;
 		lastCsvRef.current = initialCsvText.trim();
 		setCsvText( initialCsvText );
 	}, [ initialCsvText ] ); // eslint-disable-line react-hooks/exhaustive-deps
@@ -226,49 +228,48 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 			setError( __( 'CSV must include header and types rows.', 'visualizer' ) );
 			return;
 		}
-		const t = setTimeout( async () => {
-			setLoading( true ); setError( null );
-			try {
-				const r = await uploadCsvString( chartId, uploadNonce, trimmed );
-				onDataReady( r.series, r.data );
-				lastCsvRef.current = trimmed;
-			} catch ( e ) { setError( e.message ); }
-			finally { setLoading( false ); }
-		}, 700 );
+		const t = setTimeout( () => runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ), ( r ) => {
+			onDataReady( r.series, r.data );
+			lastCsvRef.current = trimmed;
+		} ), 700 );
 		return () => clearTimeout( t );
 	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// Runs an upload and applies its answer, unless a newer upload started: the answers can arrive in any order.
+	async function runUpload( request, apply ) {
+		const seq = ++uploadSeqRef.current;
+		const isNewest = () => seq === uploadSeqRef.current;
+		setLoading( true ); setError( null );
+		try {
+			const r = await request();
+			if ( isNewest() ) apply( r );
+		} catch ( e ) {
+			if ( isNewest() ) setError( e.message );
+		} finally {
+			if ( isNewest() ) setLoading( false );
+		}
+	}
+
+	// Shows imported rows in the manual editor, without an upload of the same rows.
+	function applyImport( r ) {
+		onDataReady( r.series, r.data );
+		const csv = buildCsv( r.series, r.data );
+		if ( csv ) {
+			skipUploadRef.current = true;
+			setCsvText( csv );
+		}
+		setSource( 'manual' );
+	}
 
 	// File and URL import are manual (button-triggered).
 	async function handleImportFile() {
 		if ( disabled || ! file || ! chartId ) return;
-		setLoading( true ); setError( null );
-		try {
-			const r = await uploadFile( chartId, uploadNonce, file );
-			onDataReady( r.series, r.data );
-			const csv = buildCsv( r.series, r.data );
-			if ( csv ) {
-				skipUploadRef.current = true;
-				setCsvText( csv );
-			}
-			setSource( 'manual' );
-		} catch ( e ) { setError( e.message ); }
-		finally { setLoading( false ); }
+		await runUpload( () => uploadFile( chartId, uploadNonce, file ), applyImport );
 	}
 
 	async function handleImportUrl() {
 		if ( disabled || ! fileUrl.trim() || ! chartId ) return;
-		setLoading( true ); setError( null );
-		try {
-			const r = await uploadFileUrl( chartId, uploadNonce, fileUrl.trim() );
-			onDataReady( r.series, r.data );
-			const csv = buildCsv( r.series, r.data );
-			if ( csv ) {
-				skipUploadRef.current = true;
-				setCsvText( csv );
-			}
-			setSource( 'manual' );
-		} catch ( e ) { setError( e.message ); }
-		finally { setLoading( false ); }
+		await runUpload( () => uploadFileUrl( chartId, uploadNonce, fileUrl.trim() ), applyImport );
 	}
 
 	// Keep spreadsheet grid in sync with CSV when switching sources or external updates.

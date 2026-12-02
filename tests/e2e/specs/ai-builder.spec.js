@@ -592,4 +592,98 @@ test.describe( 'AI Chart Builder preview', () => {
 		await saves[ 0 ].continue();
 		await expect( modal ).toContainText( '[visualizer id=' );
 	} );
+
+	test( 'does not repair the chart while it is published', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		const chartId = await saveAIChart( page, 'throw new Error( "boom" );' );
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+
+		// The automatic repair returns code that fails too, so the builder offers Fix.
+		await mockGeneration( page, { code: 'throw new Error( "again" );' } );
+		let generations = 0;
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ( route.request().postData() || '' ).includes( 'visualizer-ai-generate' ) ) {
+				generations++;
+			}
+			await route.fallback();
+		} );
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		const fix = modal.getByRole( 'button', { name: 'Fix', exact: true } );
+		await expect( fix ).toBeVisible( { timeout: REPAIR_TIMEOUT_MS } );
+		expect( generations ).toBe( 1 );
+
+		const saves = await holdAjax( page, 'visualizer-ai-save' );
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect.poll( () => saves.length ).toBe( 1 );
+		await fix.click();
+		await saves[ 0 ].continue();
+
+		await expect( modal ).toContainText( '[visualizer id=' );
+		expect( generations ).toBe( 1 );
+	} );
+
+	test( 'keeps the rows of the newest upload when an older upload answers last', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+		const csv = modal.locator( 'textarea' ).first();
+		await csv.fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+		await csv.fill( 'a,b\nstring,number\nx,1\ny,2\nz,3' );
+		await expect.poll( () => uploads.length ).toBe( 2 );
+
+		await uploads[ 1 ].continue();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
+		const older = page.waitForResponse( ( response ) => response.request() === uploads[ 0 ].request() );
+		await uploads[ 0 ].continue();
+		await older;
+		await expect( page.locator( '[style*="-9999px"]' ) ).toHaveCount( 0 );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
+	} );
+
+	test( 'does not upload the data of a generation after the builder closes', async ( { admin, page } ) => {
+		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2' } );
+		const jobs = await holdAjax( page, 'visualizer-ai-status' );
+		let uploads = 0;
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
+				uploads++;
+			}
+			await route.fallback();
+		} );
+
+		await regenerate( modal );
+		await expect.poll( () => jobs.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 1 );
+		await modal.getByRole( 'button', { name: 'Cancel', exact: true } ).click();
+		await expect( modal ).toHaveCount( 0 );
+
+		const job = page.waitForResponse( ( response ) => response.request() === jobs[ 0 ].request() );
+		await jobs[ 0 ].fallback();
+		await job;
+		// The upload of a builder that is still open starts at once after the job answers.
+		await page.waitForTimeout( 1000 );
+		expect( uploads ).toBe( 0 );
+	} );
+
+	test( 'uploads an edit after a generation returned the data that the editor has', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		const twoRows = 'a,b\nstring,number\nx,1\ny,2';
+		const csv = modal.locator( 'textarea' ).first();
+		await csv.fill( twoRows );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+
+		const generatedCode = ROW_COUNT_CODE + ' d3.select( container ).append( "p" ).attr( "class", "generated" );';
+		await mockGeneration( page, { code: generatedCode, data_csv: twoRows } );
+		await regenerate( modal );
+		await expect( preview.locator( '.generated' ) ).toHaveCount( 1, { timeout: REPAIR_TIMEOUT_MS } );
+		await expect( csv ).toBeEnabled();
+
+		await csv.fill( twoRows + '\nz,3' );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
+	} );
 } );

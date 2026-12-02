@@ -217,6 +217,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const codeRef = useRef( null );
 	const latestDataRef = useRef( null );
 	const busyRef = useRef( false );
+	const openRef = useRef( true );
+	useEffect( () => () => { openRef.current = false; }, [] );
 	// A late answer of the chart load or of Publish must not meet newer code or data.
 	const isLocked = generating || fixing || saving || loading;
 	const canGenerate = !! prompt?.trim() && ! isLocked;
@@ -462,6 +464,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					const newCode = result.output?.code;
 					const dataCsv = result.output?.data_csv || result.output?.csv || null;
 					if ( ! newCode ) throw new Error( __( 'Generation completed but no code was returned.', 'visualizer' ) );
+					// A closed builder must not upload: the data would replace newer data of the chart.
+					if ( ! openRef.current ) return;
 					// The data of the job is read first, so the new code replaces the old one in the step that ends the generation.
 					let generated = null;
 					let dataFailed = false;
@@ -571,7 +575,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	}
 
 	async function handleSave() {
-		if ( ! code ) return;
+		if ( ! code || busyRef.current ) return;
+		// A repair that starts now would replace the code that this request publishes.
+		busyRef.current = true;
 		setSaving( true );
 		setSaveError( null );
 		try {
@@ -580,6 +586,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		} catch ( e ) {
 			setSaveError( e.message );
 		} finally {
+			busyRef.current = false;
 			setSaving( false );
 		}
 	}
