@@ -303,20 +303,36 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * The chart editor prints the saved endpoint with encoded brackets. A fetch and a save with that address
-	 * and empty credential fields use and keep the saved credentials.
+	 * The chart editor prints the saved endpoint with esc_url(), and the browser decodes its HTML entities.
+	 * A fetch and a save with that address and empty credential fields use and keep the saved credentials.
+	 *
+	 * @dataProvider endpoints_that_the_form_changes
+	 *
+	 * @param string $saved_url The saved endpoint.
+	 * @param string $form_url  The address that the form sends for it.
 	 */
-	public function test_encoded_form_of_the_endpoint_uses_and_keeps_saved_credentials() {
+	public function test_form_address_of_the_endpoint_uses_and_keeps_saved_credentials( $saved_url, $form_url ) {
 		$chart_id = $this->create_chart();
 		$basic    = 'Basic ' . base64_encode( self::SAVED_AUTH['username'] . ':' . self::SAVED_AUTH['password'] );
-		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, 'https://example.com/api?filter[status]=active' );
-		$encoded_url = 'https://example.com/api?filter%5Bstatus%5D=active';
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, $saved_url );
 
-		$this->fetch_roots( $chart_id, $encoded_url );
+		$this->fetch_roots( $chart_id, $form_url );
 		$this->assertSame( array( $basic ), $this->sent_authorization );
 
-		$headers = $this->save_json_source( $chart_id, array( 'url' => $encoded_url ) );
+		$headers = $this->save_json_source( $chart_id, array( 'url' => $form_url ) );
 		$this->assertSame( self::SAVED_AUTH, $headers['auth'] );
+	}
+
+	/**
+	 * Saved endpoints with the address that the chart editor form sends for them.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public function endpoints_that_the_form_changes() {
+		return array(
+			'brackets'    => array( 'https://example.com/api?filter[status]=active', 'https://example.com/api?filter%5Bstatus%5D=active' ),
+			'HTML entity' => array( 'https://example.com/api?a=1&amp;b=2', 'https://example.com/api?a=1&b=2' ),
+		);
 	}
 
 	/**
@@ -340,6 +356,44 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 		$this->sent_authorization = array();
 		$module->executeSetDataSource( $input + array( 'url' => 'https://example.com/headers' ) );
 		$this->assertSame( array( '' ), array_values( array_unique( $this->sent_authorization ) ) );
+	}
+
+	/**
+	 * The JSON source ability does not write the saved credentials to the plugin log, and its save keeps them unchanged.
+	 */
+	public function test_ability_does_not_log_saved_credentials() {
+		$chart_id = $this->create_chart();
+		$module   = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Abilities::NAME );
+		// The JSON source is a Pro feature.
+		add_filter( 'visualizer_is_pro', '__return_true' );
+		$logged = '';
+		add_action(
+			'themeisle_log_event',
+			function ( $name, $message ) use ( &$logged ) {
+				$logged .= $message;
+			},
+			10,
+			2
+		);
+
+		$module->executeSetDataSource(
+			array(
+				'chart_id' => $chart_id,
+				'source'   => 'json',
+				'url'      => 'https://example.com/api',
+				'json_root' => 'root>items',
+				'mapping'  => array(
+					array(
+						'name' => 'name',
+						'type' => 'string',
+					),
+				),
+			)
+		);
+
+		$this->assertStringContainsString( 'https://example.com/api', $logged );
+		$this->assertStringNotContainsString( self::SAVED_AUTH['password'], $logged );
+		$this->assertSame( self::SAVED_AUTH, get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, true )['auth'] );
 	}
 
 	/**

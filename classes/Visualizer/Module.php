@@ -950,8 +950,8 @@ class Visualizer_Module {
 	/**
 	 * Tells whether a request address is the saved JSON endpoint of a chart.
 	 *
-	 * The chart editor prints the saved endpoint with esc_url(), which encodes some characters. The form then
-	 * sends that encoded address, so it counts as the saved endpoint too.
+	 * The chart editor prints the saved endpoint with esc_url(), which encodes some characters, and the browser
+	 * decodes the HTML entities. The form then sends that address, so it counts as the saved endpoint too.
 	 *
 	 * @param string $saved_url The saved JSON endpoint.
 	 * @param string $url       The address of the request.
@@ -959,7 +959,7 @@ class Visualizer_Module {
 	 */
 	private static function is_json_endpoint( $saved_url, $url ) {
 		$url = trim( $url );
-		return '' !== $saved_url && ( $url === $saved_url || $url === esc_url_raw( $saved_url ) );
+		return '' !== $saved_url && ( $url === $saved_url || $url === html_entity_decode( esc_url( $saved_url ), ENT_QUOTES ) );
 	}
 
 	/**
