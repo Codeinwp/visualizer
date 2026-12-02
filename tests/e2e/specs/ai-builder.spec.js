@@ -179,15 +179,16 @@ async function openSavedChart( admin, page, code ) {
 
 /**
  * Open a chart whose code fails with its one saved row, and upload two rows before the builder repairs the code.
- * The check of the two rows stays held, so the test decides when it answers.
+ * The check of the two rows stays held, so the test decides when it answers. The repair job can stay held too.
  *
  * @param {import('@wordpress/e2e-test-utils-playwright').Admin} admin      Admin utilities.
  * @param {import('@playwright/test').Page}                      page       Page.
  * @param {string}                                               savedCode  Chart code that fails with one row.
  * @param {string}                                               repairCode Chart code that the repair returns.
- * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator, checks: Array<import('@playwright/test').Route>}>} The builder modal, its preview frame and the held check of the two rows.
+ * @param {boolean}                                              holdRepair Whether to hold the status request of the repair job.
+ * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator, checks: Array<import('@playwright/test').Route>, repairs: Array<import('@playwright/test').Route>}>} The builder modal, its preview frame, the held check of the two rows and the held repair status requests.
  */
-async function repairWithPendingData( admin, page, savedCode, repairCode ) {
+async function repairWithPendingData( admin, page, savedCode, repairCode, holdRepair = false ) {
 	await admin.visitAdminPage( 'admin.php?page=visualizer' );
 	await waitForLibraryToLoad( page );
 	const chartId = await saveAIChart( page, savedCode );
@@ -210,6 +211,8 @@ async function repairWithPendingData( admin, page, savedCode, repairCode ) {
 		}
 	} );
 	await mockGeneration( page, { code: repairCode } );
+	// The hold must exist before the repair starts, or its job can finish first.
+	const repairs = holdRepair ? await holdAjax( page, 'visualizer-ai-status' ) : [];
 
 	await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
 	const modal = page.locator( '.viz-ai-builder-modal' );
@@ -221,7 +224,7 @@ async function repairWithPendingData( admin, page, savedCode, repairCode ) {
 
 	// The saved code fails in the preview with the one saved row. That starts the repair.
 	await firstPreview.continue();
-	return { modal, preview: modal.frameLocator( 'iframe[sandbox="allow-scripts"]' ), checks };
+	return { modal, preview: modal.frameLocator( 'iframe[sandbox="allow-scripts"]' ), checks, repairs };
 }
 
 /**
@@ -231,7 +234,7 @@ async function repairWithPendingData( admin, page, savedCode, repairCode ) {
  *
  * @param {import('@wordpress/e2e-test-utils-playwright').Admin} admin  Admin utilities.
  * @param {import('@playwright/test').Page}                      page   Page.
- * @param {Object}                                               output Job output of the generation.
+ * @param {{code: string, data_csv?: string}}                    output Job output of the generation.
  * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator, uploads: Array<import('@playwright/test').Route>}>} The builder modal, its preview frame and the held uploads.
  */
 async function generateDuringUpload( admin, page, output ) {
@@ -438,8 +441,7 @@ test.describe( 'AI Chart Builder preview', () => {
 
 	test( 'shows data whose check failed before the repair finished with the repaired code', async ( { admin, page } ) => {
 		// The saved code fails with each data, so the check of the two rows fails while the repair runs.
-		const { modal, preview, checks } = await repairWithPendingData( admin, page, 'throw new Error( "boom" );', ROW_COUNT_CODE );
-		const repairs = await holdAjax( page, 'visualizer-ai-status' );
+		const { modal, preview, checks, repairs } = await repairWithPendingData( admin, page, 'throw new Error( "boom" );', ROW_COUNT_CODE, true );
 		await checks[ 0 ].continue();
 		await expect( modal ).toContainText( 'These data changes do not match the current chart' );
 		await expect.poll( () => repairs.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 1 );
