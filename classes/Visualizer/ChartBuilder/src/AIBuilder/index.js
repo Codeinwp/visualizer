@@ -213,7 +213,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	// Data that the preview does not show yet: its data check has no answer, or the chart code failed with it.
 	const pendingDataRef = useRef( null );
 	// A generation, a repair, and a data source callback outlive the render that started them. They read the
-	// current chart code, the newest data, and whether a generation or a repair runs here.
+	// current chart code, the newest data, and whether a generation, a repair or Publish runs here.
 	const codeRef = useRef( null );
 	const latestDataRef = useRef( null );
 	const busyRef = useRef( false );

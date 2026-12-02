@@ -123,6 +123,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	// Skip the initial auto-upload only when editing existing data.
 	const skipUploadRef = useRef( !! initialCsvText );
 	const uploadSeqRef  = useRef( 0 );
+	const uploadQueueRef = useRef( Promise.resolve() );
 
 	// URL
 	const [ fileUrl, setFileUrl ] = useState( '' );
@@ -235,19 +236,21 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		return () => clearTimeout( t );
 	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
-	// Runs an upload and applies its answer, unless a newer upload started: the answers can arrive in any order.
-	async function runUpload( request, apply ) {
+	// Runs the uploads one after another. Requests that overlap can reach the server and answer in any order,
+	// and both the server and the preview keep the rows of the last one.
+	function runUpload( request, apply ) {
 		const seq = ++uploadSeqRef.current;
-		const isNewest = () => seq === uploadSeqRef.current;
 		setLoading( true ); setError( null );
-		try {
-			const r = await request();
-			if ( isNewest() ) apply( r );
-		} catch ( e ) {
-			if ( isNewest() ) setError( e.message );
-		} finally {
-			if ( isNewest() ) setLoading( false );
-		}
+		uploadQueueRef.current = uploadQueueRef.current.then( async () => {
+			try {
+				apply( await request() );
+			} catch ( e ) {
+				setError( e.message );
+			} finally {
+				if ( seq === uploadSeqRef.current ) setLoading( false );
+			}
+		} );
+		return uploadQueueRef.current;
 	}
 
 	// Shows imported rows in the manual editor, without an upload of the same rows.

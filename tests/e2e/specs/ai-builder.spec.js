@@ -625,7 +625,7 @@ test.describe( 'AI Chart Builder preview', () => {
 		expect( generations ).toBe( 1 );
 	} );
 
-	test( 'keeps the rows of the newest upload when an older upload answers last', async ( { admin, page } ) => {
+	test( 'starts an upload after the upload before it answered', async ( { admin, page } ) => {
 		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 
 		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
@@ -633,15 +633,13 @@ test.describe( 'AI Chart Builder preview', () => {
 		await csv.fill( 'a,b\nstring,number\nx,1\ny,2' );
 		await expect.poll( () => uploads.length ).toBe( 1 );
 		await csv.fill( 'a,b\nstring,number\nx,1\ny,2\nz,3' );
-		await expect.poll( () => uploads.length ).toBe( 2 );
+		// The editor waits 700 ms before it uploads an edit.
+		await page.waitForTimeout( 1500 );
+		expect( uploads.length ).toBe( 1 );
 
-		await uploads[ 1 ].continue();
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
-		const older = page.waitForResponse( ( response ) => response.request() === uploads[ 0 ].request() );
 		await uploads[ 0 ].continue();
-		await older;
-		await expect( page.locator( '[style*="-9999px"]' ) ).toHaveCount( 0 );
-
+		await expect.poll( () => uploads.length ).toBe( 2 );
+		await uploads[ 1 ].continue();
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
 	} );
 
