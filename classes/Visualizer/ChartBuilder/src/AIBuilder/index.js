@@ -211,6 +211,11 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const saveCheckRef = useRef( 0 );
 	// Data that the preview does not show yet: its data check has no answer, or the chart code failed with it.
 	const pendingDataRef = useRef( null );
+	// A generation, a repair, and a data source callback outlive the render that started them. They read the
+	// current chart code, the newest data, and whether a generation or a repair runs here.
+	const codeRef = useRef( null );
+	const latestDataRef = useRef( null );
+	const busyRef = useRef( false );
 	const isLocked = generating || fixing;
 	const canGenerate = !! prompt?.trim() && ! generating && ! fixing;
 
@@ -266,6 +271,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 							if ( csv ) setInitialCsvText( csv );
 						}
 						if ( existing.code ) {
+							codeRef.current = existing.code;
 							setCode( existing.code );
 						}
 					};
@@ -304,7 +310,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 			}
 			if ( err ) {
 				setRenderError( err );
-				if ( codeOriginRef.current === 'agent' && ! fixing && ! fixAttemptedRef.current ) {
+				// An error that arrives during a generation belongs to the code that the generation replaces.
+				if ( codeOriginRef.current === 'agent' && ! busyRef.current && ! fixAttemptedRef.current ) {
 					fixAttemptedRef.current = true;
 					autoFix( err );
 				}
@@ -348,6 +355,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		const pending = pendingDataRef.current;
 		dataCheckRef.current++;
 		pendingDataRef.current = null;
+		codeRef.current = newCode;
 		setCode( newCode );
 		codeOriginRef.current = origin;
 		return pending;
@@ -366,7 +374,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		const nextKey = JSON.stringify( newSeries || [] );
 		const seriesChanged = ! generated && lastSeriesKeyRef.current && lastSeriesKeyRef.current !== nextKey;
 		const check = ++dataCheckRef.current;
+		const currentCode = codeRef.current;
 		pendingDataRef.current = null;
+		latestDataRef.current = { series: newSeries, data: newData };
 		// A pending save check tested the code with the older data, so its result no longer applies.
 		saveCheckRef.current++;
 		setSeries( newSeries );
@@ -377,9 +387,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 			pendingDataRef.current = { series: newSeries, data: newData };
 			setDataIncompatible( __( 'The column headers changed. Please regenerate to update the chart.', 'visualizer' ) );
 			setRenderError( null );
-		} else if ( code && ! generated ) {
+		} else if ( currentCode && ! generated ) {
 			pendingDataRef.current = { series: newSeries, data: newData };
-			testD3( code, newSeries, newData ).then( ( err ) => {
+			testD3( currentCode, newSeries, newData ).then( ( err ) => {
 				if ( check !== dataCheckRef.current ) return;
 				if ( err ) {
 					setDataIncompatible( __( 'These data changes do not match the current chart. Please regenerate to update the preview.', 'visualizer' ) );
@@ -409,6 +419,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 
 	async function handleGenerate() {
 		if ( ! prompt?.trim() ) return;
+		busyRef.current = true;
 		setGenerating( true );
 		setGenError( null );
 		setRenderError( null );
@@ -449,7 +460,13 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					const dataCsv = result.output?.data_csv || result.output?.csv || null;
 					if ( ! newCode ) throw new Error( __( 'Generation completed but no code was returned.', 'visualizer' ) );
 					// Without data of its own, the new chart shows the newest data, also when that arrived during the generation.
-					const current = replaceCode( newCode, 'agent' ) || { series, data };
+					replaceCode( newCode, 'agent' );
+					const showNewestData = () => {
+						const newest = latestDataRef.current || { series, data };
+						setPreviewSeries( newest.series );
+						setPreviewData( newest.data );
+						setDataIncompatible( null );
+					};
 					if ( dataCsv && uploadNonce ) {
 						try {
 							const trimmedCsv = String( dataCsv ).trim();
@@ -457,15 +474,11 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 							setInitialCsvText( trimmedCsv );
 							handleDataReady( parsed.series, parsed.data, true );
 						} catch ( e ) {
-							setPreviewSeries( current.series );
-							setPreviewData( current.data );
-							setDataIncompatible( null );
+							showNewestData();
 							setGenError( __( 'Chart generated, but the extracted data could not be parsed. Please verify the data or regenerate.', 'visualizer' ) );
 						}
 					} else {
-						setPreviewSeries( current.series );
-						setPreviewData( current.data );
-						setDataIncompatible( null );
+						showNewestData();
 					}
 					return;
 				}
@@ -480,6 +493,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		} catch ( e ) {
 			setGenError( e.message );
 		} finally {
+			busyRef.current = false;
 			setGenerating( false );
 		}
 	}
@@ -498,7 +512,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	}
 
 	async function autoFix( errorMessage ) {
-		if ( ! chartId || ! dataLoaded || fixing ) return;
+		if ( ! chartId || ! dataLoaded || busyRef.current ) return;
+		busyRef.current = true;
 		setFixing( true );
 		setGenError( null );
 		try {
@@ -538,6 +553,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		} catch ( e ) {
 			setGenError( e.message );
 		} finally {
+			busyRef.current = false;
 			setFixing( false );
 		}
 	}
