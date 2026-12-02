@@ -26,6 +26,13 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	const PRIVATE_IMAGE = 'UFJJVkFURQ';
 
 	/**
+	 * A 1x1 PNG as the chart editor sends it.
+	 *
+	 * @var string
+	 */
+	const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+	/**
 	 * The chart owner: an Author, who cannot read the private posts of other users.
 	 *
 	 * @var int
@@ -396,5 +403,86 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 			}
 		}
 		return $data;
+	}
+
+	/**
+	 * A visitor can read each image in the uploads folder, so an unpublished chart with a post-type query gets no saved image.
+	 */
+	public function test_image_is_not_saved_for_an_unpublished_chart() {
+		$module = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Chart::NAME );
+		$this->assertSame( 0, $module->save_chart_image( self::PNG, $this->chart_id ) );
+
+		$image_id = $this->save_image_of_published_chart();
+		$this->assertSame( 200, $this->read_image_as_visitor( $image_id ) );
+	}
+
+	/**
+	 * The saved image is deleted when the chart is no longer published.
+	 */
+	public function test_image_is_deleted_when_the_chart_is_unpublished() {
+		$image_id = $this->save_image_of_published_chart();
+		wp_update_post(
+			array(
+				'ID'          => $this->chart_id,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertSame( 404, $this->read_image_as_visitor( $image_id ) );
+		wp_set_current_user( $this->author_id );
+		$this->assertStringNotContainsString( '<img', do_shortcode( '[visualizer id="' . $this->chart_id . '" use_image="yes"]' ) );
+	}
+
+	/**
+	 * The saved image is deleted when an unpublished chart gets a post-type query.
+	 */
+	public function test_image_is_deleted_when_an_unpublished_chart_gets_a_post_type_query() {
+		delete_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG );
+		$module   = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Chart::NAME );
+		$image_id = $module->save_chart_image( self::PNG, $this->chart_id );
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_IMAGE, $image_id );
+		$this->assertSame( 200, $this->read_image_as_visitor( $image_id ) );
+
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
+		$this->assertSame( 404, $this->read_image_as_visitor( $image_id ) );
+	}
+
+	/**
+	 * The upgrade deletes the image that an earlier version saved for an unpublished chart.
+	 */
+	public function test_upgrade_deletes_the_image_of_an_unpublished_chart() {
+		global $wpdb;
+		$image_id = $this->save_image_of_published_chart();
+		// An earlier version kept the image after the status change.
+		$wpdb->update( $wpdb->posts, array( 'post_status' => 'draft' ), array( 'ID' => $this->chart_id ) );
+		clean_post_cache( $this->chart_id );
+		$this->assertSame( 200, $this->read_image_as_visitor( $image_id ) );
+
+		delete_option( 'visualizer-upgraded' );
+		Visualizer_Module_Upgrade::upgrade();
+		$this->assertSame( 404, $this->read_image_as_visitor( $image_id ) );
+	}
+
+	/**
+	 * Publish the chart and save its image.
+	 *
+	 * @return int The attachment ID.
+	 */
+	private function save_image_of_published_chart() {
+		wp_publish_post( $this->chart_id );
+		$image_id = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Chart::NAME )->save_chart_image( self::PNG, $this->chart_id );
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_IMAGE, $image_id );
+		return $image_id;
+	}
+
+	/**
+	 * Read the image through the media REST route, as a visitor.
+	 *
+	 * @param int $image_id The attachment ID.
+	 * @return int The HTTP status.
+	 */
+	private function read_image_as_visitor( $image_id ) {
+		wp_set_current_user( 0 );
+		return rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/media/' . $image_id ) )->get_status();
 	}
 }

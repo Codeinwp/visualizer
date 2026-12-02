@@ -1788,7 +1788,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 	 *
 	 * @param string $base64_img Chart image.
 	 * @param int    $chart_id Chart ID.
-	 * @param bool   $save_attachment Save attachment.
+	 * @param bool   $save_attachment Save attachment. A chart whose rows are not public gets no image.
 	 * @return int Attachment ID, or 0 when no attachment was saved.
 	 */
 	public function save_chart_image( $base64_img, $chart_id, $save_attachment = true ) {
@@ -1800,7 +1800,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			wp_delete_attachment( $old_attachment_id, true );
 		}
 
-		if ( ! $save_attachment ) {
+		if ( ! $save_attachment || ! self::has_public_rows( $chart_id ) ) {
 			// The chart has no image now. A chart copied by an older version can still point to the image of its source chart.
 			delete_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE );
 			return 0;

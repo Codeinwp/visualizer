@@ -71,6 +71,9 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addFilter( 'is_protected_meta', 'protect_chart_meta', 10, 3 );
 		$this->_addFilter( 'wp_get_revision_ui_diff', 'remove_unreadable_rows_from_revision_diff', 10, 3 );
 		$this->_addFilter( Visualizer_Plugin::FILTER_GET_CHART_SETTINGS, 'remove_image_of_unreadable_rows', 10, 2 );
+		$this->_addAction( 'transition_post_status', 'delete_image_after_status_change', null, 10, 3 );
+		$this->_addAction( 'added_post_meta', 'delete_image_after_query_change', null, 10, 3 );
+		$this->_addAction( 'updated_post_meta', 'delete_image_after_query_change', null, 10, 3 );
 		$this->_addFilter( 'map_meta_cap', 'deny_json_headers_meta_caps', 10, 4 );
 		$this->_addFilter( 'wxr_export_skip_postmeta', 'skip_json_headers_in_export', 10, 2 );
 
@@ -352,6 +355,34 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 			unset( $settings['chart-img'] );
 		}
 		return $settings;
+	}
+
+	/**
+	 * Deletes the saved image of a chart that is no longer published, when its rows are not public.
+	 *
+	 * @param string  $new_status The new status.
+	 * @param string  $old_status The old status.
+	 * @param WP_Post $post       The post.
+	 * @return void
+	 */
+	public function delete_image_after_status_change( $new_status, $old_status, $post ) {
+		if ( Visualizer_Plugin::CPT_VISUALIZER === $post->post_type ) {
+			self::delete_image_of_private_rows( $post->ID );
+		}
+	}
+
+	/**
+	 * Deletes the saved image of an unpublished chart that gets a post-type query.
+	 *
+	 * @param int    $meta_id  The meta ID.
+	 * @param int    $chart_id The post ID.
+	 * @param string $meta_key The meta key.
+	 * @return void
+	 */
+	public function delete_image_after_query_change( $meta_id, $chart_id, $meta_key ) {
+		if ( Visualizer_Plugin::CF_FILTER_CONFIG === $meta_key ) {
+			self::delete_image_of_private_rows( $chart_id );
+		}
 	}
 
 	/**

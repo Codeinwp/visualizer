@@ -890,17 +890,46 @@ class Visualizer_Module {
 	 * @return bool
 	 */
 	public static function can_read_chart_rows( $chart_id ) {
-		$filter_config = get_post_meta( $chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, true );
-		$parent_id     = wp_is_post_revision( $chart_id );
-		if ( empty( $filter_config ) || 'publish' === get_post_status( $parent_id ? $parent_id : $chart_id ) ) {
+		if ( self::has_public_rows( $chart_id ) ) {
 			return true;
 		}
 
+		$filter_config = get_post_meta( $chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, true );
 		$post_type = is_array( $filter_config ) && isset( $filter_config['type'] ) && is_string( $filter_config['type'] ) ? get_post_type_object( $filter_config['type'] ) : null;
 		return $post_type instanceof WP_Post_Type
 			&& $post_type->show_ui
 			&& current_user_can( $post_type->cap->edit_others_posts )
 			&& current_user_can( $post_type->cap->read_private_posts );
+	}
+
+	/**
+	 * Tells whether everyone who can see a chart can read its stored rows: the chart has no post-type query, or it is published.
+	 *
+	 * @param int $chart_id The chart ID, or the ID of a chart revision.
+	 * @return bool
+	 */
+	public static function has_public_rows( $chart_id ) {
+		$parent_id = wp_is_post_revision( $chart_id );
+		return empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, true ) ) || 'publish' === get_post_status( $parent_id ? $parent_id : $chart_id );
+	}
+
+	/**
+	 * Deletes the saved image of a chart whose rows are not public.
+	 *
+	 * The image shows the rows, and each visitor can read a file in the uploads folder.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return void
+	 */
+	public static function delete_image_of_private_rows( $chart_id ) {
+		if ( self::has_public_rows( $chart_id ) ) {
+			return;
+		}
+		$image_id = self::get_chart_image_id( $chart_id );
+		if ( $image_id ) {
+			wp_delete_attachment( $image_id, true );
+		}
+		delete_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE );
 	}
 
 	/**
