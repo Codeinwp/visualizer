@@ -169,6 +169,48 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * A manual editor does not have the rows that its user cannot read. Its content does not replace them and
+	 * does not remove the post-type query. The content of a user who can read them is saved.
+	 */
+	public function test_manual_editor_does_not_replace_rows_that_its_user_cannot_read() {
+		wp_set_current_user( $this->author_id );
+		$this->save_text_editor();
+		$this->assertStringContainsString( self::PRIVATE_CELL, get_post_field( 'post_content', $this->chart_id, 'raw' ) );
+		$this->assertSame( array( 'type' => 'post' ), get_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, true ) );
+
+		wp_set_current_user( $this->editor_id );
+		$this->save_text_editor();
+		$content = get_post_field( 'post_content', $this->chart_id, 'raw' );
+		$this->assertStringContainsString( 'Edited cell', $content );
+		$this->assertStringNotContainsString( self::PRIVATE_CELL, $content );
+	}
+
+	/**
+	 * Save the text editor of the chart with one edited row, as the current user.
+	 */
+	private function save_text_editor() {
+		$_GET  = array(
+			'nonce' => wp_create_nonce( 'visualizer-upload-data' ),
+			'chart' => $this->chart_id,
+		);
+		// An earlier upload test can leave its file here, and a file comes before the editor content.
+		$_FILES = array();
+		$_POST = array(
+			'chart_data'  => "x,y\nstring,number\nEdited cell,2",
+			'editor-type' => 'text',
+		);
+		ob_start();
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_UPLOAD_DATA );
+		} catch ( WPAjaxDieContinueException $e ) {
+			// The handler ends the request after it answers.
+		} catch ( WPAjaxDieStopException $e ) {
+			// The handler ends the request after it answers.
+		}
+		ob_end_clean();
+	}
+
+	/**
 	 * Read the REST field of the block editor.
 	 *
 	 * @return string

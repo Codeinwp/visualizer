@@ -1313,6 +1313,15 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 
 		do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'Uploading data for chart %d with POST = %s and GET = %s', $chart_id, print_r( $_POST, true ), print_r( $_GET, true ) ), 'debug', __FILE__, __LINE__ );
 
+		// A manual editor starts from the stored rows. It does not get rows that the user cannot read, so its content must not replace them.
+		$from_new_query = isset( $_POST['chart_data_src'] ) && Visualizer_Plugin::CF_SOURCE_FILTER === $_POST['chart_data_src'];
+		$from_editor    = ( isset( $_POST['chart_data'] ) && strlen( $_POST['chart_data'] ) > 0 ) || ( isset( $_POST['table_data'] ) && 'yes' === $_POST['table_data'] );
+		if ( $can_die && $from_editor && ! $from_new_query && ! self::can_read_chart_rows( $chart_id ) ) {
+			$render = new Visualizer_Render_Page_Update( array( 'message' => esc_html__( 'You cannot edit the data of this chart, because it comes from posts that you cannot read.', 'visualizer' ) ) );
+			$render->render();
+			( defined( 'WP_TESTS_DOMAIN' ) && function_exists( 'tests_add_filter' ) ) ? wp_die() : exit();
+		}
+
 		if ( ! isset( $_POST['vz-import-time'] ) ) {
 			apply_filters( 'visualizer_pro_remove_schedule', $chart_id );
 		}
