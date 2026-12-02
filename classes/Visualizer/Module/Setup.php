@@ -362,8 +362,8 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	 * Applies the rule for the stored rows to an XML-RPC request.
 	 *
 	 * The XML-RPC methods of WordPress return the content of each post that its user can edit, and the content
-	 * of a chart is its rows. No screen of the plugin uses XML-RPC. Each method runs this filter when its user
-	 * logs in, before it checks what the user can do.
+	 * of a chart is its rows. No screen of the plugin uses XML-RPC. The XML-RPC server runs this filter when it
+	 * starts, before a method checks what its user can do.
 	 *
 	 * @param bool $is_enabled Whether XML-RPC is enabled.
 	 * @return bool
