@@ -928,7 +928,9 @@ class Visualizer_Module {
 	 * Returns the saved credentials of a JSON chart for a request to the endpoint they were saved for.
 	 *
 	 * A user who does not know the credentials can then not send them to another address, or read them
-	 * back from an address that returns its request headers.
+	 * back from an address that returns its request headers. A save writes that endpoint beside the
+	 * credentials as `auth_url`, so a later change of the chart endpoint does not move them. Headers of an
+	 * older version have no `auth_url`; their credentials belong to the chart endpoint.
 	 *
 	 * @param int    $chart_id The chart ID.
 	 * @param string $url      The JSON endpoint of the request.
@@ -936,7 +938,8 @@ class Visualizer_Module {
 	 */
 	public static function get_saved_json_auth( $chart_id, $url ) {
 		$headers   = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, true );
-		$saved_url = trim( (string) get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true ) );
+		$saved_url = is_array( $headers ) && isset( $headers['auth_url'] ) ? $headers['auth_url'] : get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true );
+		$saved_url = is_string( $saved_url ) ? trim( $saved_url ) : '';
 		if ( ! is_array( $headers ) || empty( $headers['auth'] ) || ! self::is_json_endpoint( $saved_url, $url ) ) {
 			return null;
 		}
@@ -980,7 +983,7 @@ class Visualizer_Module {
 		}
 		$headers = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, true );
 		if ( is_array( $headers ) && isset( $headers['auth'] ) && ! self::is_json_endpoint( $saved_url, wp_unslash( $url ) ) ) {
-			unset( $headers['auth'] );
+			unset( $headers['auth'], $headers['auth_url'] );
 			update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, wp_slash( $headers ) );
 		}
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, $url );

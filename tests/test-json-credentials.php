@@ -303,6 +303,25 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * A save binds the credentials to its endpoint. Another endpoint that the chart gets without a save of the
+	 * JSON source does not get them.
+	 */
+	public function test_saved_credentials_stay_with_the_endpoint_of_their_save() {
+		$chart_id = $this->create_chart();
+		$basic    = 'Basic ' . base64_encode( self::SAVED_AUTH['username'] . ':' . self::SAVED_AUTH['password'] );
+		$headers  = $this->save_json_source( $chart_id );
+		$this->assertSame( 'https://example.com/api', $headers['auth_url'] );
+
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, 'https://example.org/collect' );
+		// The save left its request fields behind.
+		$_GET                     = array();
+		$this->sent_authorization = array();
+		$this->fetch_roots( $chart_id, 'https://example.org/collect' );
+		$this->fetch_roots( $chart_id, 'https://example.com/api' );
+		$this->assertSame( array( '', $basic ), $this->sent_authorization );
+	}
+
+	/**
 	 * The chart editor prints the saved endpoint with esc_url(), and the browser decodes its HTML entities.
 	 * A fetch and a save with that address and empty credential fields use and keep the saved credentials.
 	 *

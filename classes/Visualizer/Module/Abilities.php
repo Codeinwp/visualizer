@@ -1049,7 +1049,8 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 		$headers = array( 'method' => $params['method'] );
 		if ( $auth ) {
 			// add_post_meta() removes slashes, and the saved value is already without them.
-			$headers['auth'] = wp_slash( $auth );
+			$headers['auth']     = wp_slash( $auth );
+			$headers['auth_url'] = wp_slash( $params['url'] );
 		}
 		add_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_HEADERS, $headers );
 		if ( ! empty( $params['paging'] ) ) {

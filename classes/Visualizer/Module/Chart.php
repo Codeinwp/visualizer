@@ -291,6 +291,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			$headers['auth'] = wp_slash( $saved_auth );
 		}
 
+		if ( isset( $headers['auth'] ) ) {
+			// The credentials belong to this endpoint. See get_saved_json_auth().
+			$headers['auth_url'] = $params['url'];
+		}
+
 		add_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_HEADERS, $headers );
 
 		delete_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_PAGING );
