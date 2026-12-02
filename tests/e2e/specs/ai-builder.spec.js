@@ -260,7 +260,8 @@ async function generateDuringUpload( admin, page, output, savedCode = TOO_MANY_R
 
 /**
  * Open a chart whose saved code fails with each data. Its first preview and the status of each AI job stay held,
- * so the test decides when the saved code fails and when a job answers. A job returns code that writes the row count.
+ * so the test decides when the saved code fails and when a job answers. The test must release the preview soon:
+ * the builder counts a preview without an answer as failed. A job returns code that writes the row count.
  *
  * @param {import('@wordpress/e2e-test-utils-playwright').Admin} admin Admin utilities.
  * @param {import('@playwright/test').Page}                      page  Page.
@@ -522,10 +523,11 @@ test.describe( 'AI Chart Builder preview', () => {
 			await route.fallback();
 		} );
 
+		// The job stays held, so the generation runs when the saved code fails.
 		await regenerate( modal );
-		await expect.poll( () => jobs.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 1 );
 		await firstPreview.continue();
 		await expect( modal ).toContainText( 'Chart error: boom' );
+		await expect.poll( () => jobs.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 1 );
 		await jobs[ 0 ].fallback();
 
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1', { timeout: REPAIR_TIMEOUT_MS } );

@@ -459,26 +459,30 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					const newCode = result.output?.code;
 					const dataCsv = result.output?.data_csv || result.output?.csv || null;
 					if ( ! newCode ) throw new Error( __( 'Generation completed but no code was returned.', 'visualizer' ) );
-					// Without data of its own, the new chart shows the newest data, also when that arrived during the generation.
+					// The data of the job is read first, so the new code replaces the old one in the step that ends the generation.
+					let generated = null;
+					let dataFailed = false;
+					if ( dataCsv && uploadNonce ) {
+						try {
+							const trimmedCsv = String( dataCsv ).trim();
+							generated = { csv: trimmedCsv, parsed: await uploadCsvString( chartId, uploadNonce, trimmedCsv ) };
+						} catch ( e ) {
+							dataFailed = true;
+						}
+					}
 					replaceCode( newCode, 'agent' );
-					const showNewestData = () => {
+					if ( generated ) {
+						setInitialCsvText( generated.csv );
+						handleDataReady( generated.parsed.series, generated.parsed.data, true );
+					} else {
+						// Without data of its own, the new chart shows the newest data, also when that arrived during the generation.
 						const newest = latestDataRef.current || { series, data };
 						setPreviewSeries( newest.series );
 						setPreviewData( newest.data );
 						setDataIncompatible( null );
-					};
-					if ( dataCsv && uploadNonce ) {
-						try {
-							const trimmedCsv = String( dataCsv ).trim();
-							const parsed = await uploadCsvString( chartId, uploadNonce, trimmedCsv );
-							setInitialCsvText( trimmedCsv );
-							handleDataReady( parsed.series, parsed.data, true );
-						} catch ( e ) {
-							showNewestData();
+						if ( dataFailed ) {
 							setGenError( __( 'Chart generated, but the extracted data could not be parsed. Please verify the data or regenerate.', 'visualizer' ) );
 						}
-					} else {
-						showNewestData();
 					}
 					return;
 				}
