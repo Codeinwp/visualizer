@@ -741,6 +741,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 							</Flex>
 
 					<DataSource
+						openRef={ openRef }
 						chartId={ chartId }
 						uploadNonce={ uploadNonce }
 						onDataReady={ handleDataReady }

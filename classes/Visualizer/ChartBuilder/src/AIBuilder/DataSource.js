@@ -103,7 +103,7 @@ const SOURCES = [
 const SAMPLE_CSV      = `Task,Hours per Day\nstring,number\nWork,11\nEat,2\nCommute,2\nWatch TV,2\nSleep,7`;
 const PLACEHOLDER_CSV = `Month,Revenue,Costs\nstring,number,number\nJan,45000,32000\nFeb,52000,38000`;
 
-export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoaded, initialCsvText = '', disabled = false, dataWarning = null, onClearWarning = null } ) {
+export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoaded, initialCsvText = '', openRef, disabled = false, dataWarning = null, onClearWarning = null } ) {
 	const isPro = !! window?.vizAIBuilder?.isPro;
 	const [ source,  setSource  ] = useState( 'manual' );
 	const [ loading, setLoading ] = useState( false );
@@ -124,8 +124,6 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	const skipUploadRef = useRef( !! initialCsvText );
 	const uploadSeqRef  = useRef( 0 );
 	const uploadQueueRef = useRef( Promise.resolve() );
-	const mountedRef = useRef( true );
-	useEffect( () => () => { mountedRef.current = false; }, [] );
 
 	// URL
 	const [ fileUrl, setFileUrl ] = useState( '' );
@@ -245,7 +243,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		setLoading( true ); setError( null );
 		uploadQueueRef.current = uploadQueueRef.current.then( async () => {
 			// A closed builder starts no upload: it would replace newer rows of the chart.
-			if ( ! mountedRef.current ) return;
+			if ( ! openRef.current ) return;
 			try {
 				apply( await request() );
 			} catch ( e ) {
