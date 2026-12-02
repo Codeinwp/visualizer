@@ -423,7 +423,8 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		}
 
 		if ( 'yes' === $atts['use_image'] ) {
-			$chart_image = $chart_data['chart_image'];
+			// Read the image on each render: the cached chart data can outlive the image.
+			$chart_image = self::get_chart_image_id( $chart->ID );
 			if ( $chart_image ) {
 				return '<div id="' . $id . '"' . $this->getHtmlAttributes( $attributes ) . '>' . wp_get_attachment_image( $chart_image, 'full' ) . '</div>';
 			}
@@ -766,7 +767,6 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 				'type'                  => get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_TYPE, true ),
 				'settings'              => $settings,
 				'series'                => $series,
-				'chart_image'           => get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_IMAGE, true ),
 				'is_woocommerce_report' => $is_woocommerce_report,
 			);
 

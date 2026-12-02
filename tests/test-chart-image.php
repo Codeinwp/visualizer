@@ -60,6 +60,21 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * A new image of a chart also replaces the old image after a user edited it, which gives its file a suffix.
+	 */
+	public function test_image_save_deletes_the_edited_old_image_of_the_chart() {
+		$chart_id = $this->create_own_chart();
+		$module   = new Visualizer_Module_Chart( Visualizer_Plugin::instance() );
+		$old_id   = $module->save_chart_image( self::PNG, $chart_id );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, $old_id );
+		update_attached_file( $old_id, str_replace( '.png', '-e1700000000000.png', (string) get_attached_file( $old_id ) ) );
+
+		$module->save_chart_image( self::PNG, $chart_id );
+
+		$this->assertNull( get_post( $old_id ) );
+	}
+
+	/**
 	 * A chart that points to the image of another chart does not delete that image.
 	 */
 	public function test_image_save_keeps_the_image_of_another_chart() {
@@ -119,6 +134,88 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 		$this->handle( Visualizer_Plugin::ACTION_CREATE_CHART );
 
 		$this->assertCopyHasNoImage( $chart_id );
+	}
+
+	/**
+	 * A chart copied by an older version points to the image of its source chart. Its shortcode and its image
+	 * export show no image of another chart, also when the chart data is cached and after the image is deleted.
+	 */
+	public function test_chart_does_not_show_the_image_of_another_chart() {
+		$module    = new Visualizer_Module_Chart( Visualizer_Plugin::instance() );
+		$source_id = $this->create_published_chart();
+		$image_id  = $module->save_chart_image( self::PNG, $source_id );
+		update_post_meta( $source_id, Visualizer_Plugin::CF_CHART_IMAGE, $image_id );
+		$copy_id = $this->create_published_chart();
+		update_post_meta( $copy_id, Visualizer_Plugin::CF_CHART_IMAGE, $image_id );
+
+		$this->assertStringContainsString( '<img', $this->render_as_image( $source_id ) );
+		$this->assertStringNotContainsString( '<img', $this->render_as_image( $copy_id ) );
+		$this->assertStringContainsString( 'visualizer-action-print', $this->render_as_image( $copy_id ), 'The cached chart data gives the live chart too.' );
+		$this->assertSame( array( 'csv' => '' ), $module->_getImage( get_post( $copy_id ) ) );
+		$this->assertStringContainsString( '<img', $module->_getImage( get_post( $source_id ) )['csv'] );
+
+		// The source chart saves a new image. That deletes the image the copy points to.
+		$new_image_id = $module->save_chart_image( self::PNG, $source_id );
+		update_post_meta( $source_id, Visualizer_Plugin::CF_CHART_IMAGE, $new_image_id );
+
+		$this->assertNull( get_post( $image_id ) );
+		$this->assertStringContainsString( 'visualizer-action-print', $this->render_as_image( $copy_id ) );
+		$this->assertStringContainsString( '<img', $this->render_as_image( $source_id ) );
+
+		// WordPress adds a suffix to the file name for an edited image, a name in use and a scaled image. The chart keeps that image.
+		$saved_file = (string) get_attached_file( $new_image_id );
+		foreach ( array( '-e1700000000000', '-1', '-1-scaled' ) as $suffix ) {
+			update_attached_file( $new_image_id, str_replace( '.png', $suffix . '.png', $saved_file ) );
+			$this->assertStringContainsString( '<img', $this->render_as_image( $source_id ), $suffix );
+		}
+
+		// Another suffix is not a name that WordPress gives to the saved image.
+		update_attached_file( $new_image_id, str_replace( '.png', '-backup.png', $saved_file ) );
+		$this->assertStringNotContainsString( '<img', $this->render_as_image( $source_id ) );
+	}
+
+	/**
+	 * Create a published line chart with data. Its live render has the print action, its saved image has not.
+	 *
+	 * @return int
+	 */
+	private function create_published_chart() {
+		$chart_id = self::factory()->post->create(
+			array(
+				'post_type'    => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'  => 'publish',
+				'post_content' => serialize( array( array( 'a', 1 ) ) ),
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'line' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'ChartJS' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, array( 'actions' => array( 'print' ) ) );
+		update_post_meta(
+			$chart_id,
+			Visualizer_Plugin::CF_SERIES,
+			array(
+				array(
+					'label' => 'x',
+					'type'  => 'string',
+				),
+				array(
+					'label' => 'y',
+					'type'  => 'number',
+				),
+			)
+		);
+
+		return $chart_id;
+	}
+
+	/**
+	 * Render the shortcode of a chart that asks for the saved image.
+	 *
+	 * @param int $chart_id Chart ID.
+	 * @return string
+	 */
+	private function render_as_image( $chart_id ) {
+		return do_shortcode( '[visualizer id="' . $chart_id . '" use_image="yes"]' );
 	}
 
 	/**

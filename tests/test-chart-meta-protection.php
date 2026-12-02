@@ -47,6 +47,27 @@ class Test_Visualizer_Chart_Meta_Protection extends WP_XMLRPC_UnitTestCase {
 	}
 
 	/**
+	 * A user who holds the primitive meta capability, as a super administrator of a network does, cannot
+	 * read or write the JSON headers of a chart through the WordPress meta capabilities.
+	 */
+	public function test_json_headers_are_refused_to_a_user_with_the_primitive_meta_capability() {
+		$user_id  = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$chart_id = self::factory()->post->create( array( 'post_type' => Visualizer_Plugin::CPT_VISUALIZER ) );
+		get_userdata( $user_id )->add_cap( 'edit_post_meta' );
+
+		$this->assertTrue( user_can( $user_id, 'edit_post_meta', $chart_id, Visualizer_Plugin::CF_JSON_URL ) );
+		$this->assertFalse( user_can( $user_id, 'edit_post_meta', $chart_id, Visualizer_Plugin::CF_JSON_HEADERS ) );
+	}
+
+	/**
+	 * A WordPress export leaves out the JSON headers of a chart and keeps its other meta.
+	 */
+	public function test_export_leaves_out_the_json_headers() {
+		$this->assertTrue( apply_filters( 'wxr_export_skip_postmeta', false, Visualizer_Plugin::CF_JSON_HEADERS, new stdClass() ) );
+		$this->assertFalse( apply_filters( 'wxr_export_skip_postmeta', false, Visualizer_Plugin::CF_JSON_URL, new stdClass() ) );
+	}
+
+	/**
 	 * A chart created through XML-RPC does not get the data source that its custom fields ask for.
 	 */
 	public function test_xmlrpc_cannot_set_the_data_source_of_a_chart() {

@@ -428,6 +428,10 @@ class Visualizer_Gutenberg_Block {
 		if ( ! empty( $json_url ) ) {
 			$data['visualizer-json-schedule'] = $json_schedule;
 			$data['visualizer-json-url'] = $json_url;
+			// The saved credentials stay on the server.
+			if ( is_array( $json_headers ) ) {
+				unset( $json_headers['auth'], $json_headers['auth_url'] );
+			}
 			$data['visualizer-json-headers'] = $json_headers;
 			$data['visualizer-json-root'] = $json_root;
 
