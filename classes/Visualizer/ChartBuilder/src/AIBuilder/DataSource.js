@@ -215,9 +215,10 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 
 	// Manual CSV: debounce 700 ms — uploads whenever the full CSV text changes.
 	useEffect( () => {
-		if ( disabled ) return;
 		if ( ( source !== 'manual' && source !== 'sheet' ) || ! csvText.trim() || ! chartId || ! uploadNonce ) return;
+		// The skip belongs to the CSV that arrives now, also while the builder is locked. Kept, it drops the next edit.
 		if ( skipUploadRef.current ) { skipUploadRef.current = false; return; }
+		if ( disabled ) return;
 		const trimmed = csvText.trim();
 		if ( lastCsvRef.current === trimmed ) return;
 		const parsed = parseCsv( trimmed );
@@ -235,8 +236,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 			finally { setLoading( false ); }
 		}, 700 );
 		return () => clearTimeout( t );
-	// `disabled` is a dependency: the end of a lock takes the skip of the loaded CSV, so the first edit uploads.
-	}, [ source, csvText, uploadNonce, disabled ] ); // eslint-disable-line react-hooks/exhaustive-deps
+	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// File and URL import are manual (button-triggered).
 	async function handleImportFile() {
