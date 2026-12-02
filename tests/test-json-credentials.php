@@ -288,6 +288,61 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * Saved credentials do not follow the chart to a new endpoint.
+	 */
+	public function test_new_endpoint_removes_saved_credentials() {
+		$chart_id = $this->create_chart();
+
+		Visualizer_Module::update_json_url( $chart_id, 'https://example.com/api' );
+		$this->assertSame( self::SAVED_AUTH, get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, true )['auth'] );
+
+		Visualizer_Module::update_json_url( $chart_id, 'https://example.org/collect' );
+		$this->assertSame( array( 'method' => 'GET' ), get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, true ) );
+		$this->fetch_roots( $chart_id, 'https://example.org/collect' );
+		$this->assertSame( array( '' ), $this->sent_authorization );
+	}
+
+	/**
+	 * The chart editor prints the saved endpoint with encoded brackets. A fetch and a save with that address
+	 * and empty credential fields use and keep the saved credentials.
+	 */
+	public function test_encoded_form_of_the_endpoint_uses_and_keeps_saved_credentials() {
+		$chart_id = $this->create_chart();
+		$basic    = 'Basic ' . base64_encode( self::SAVED_AUTH['username'] . ':' . self::SAVED_AUTH['password'] );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, 'https://example.com/api?filter[status]=active' );
+		$encoded_url = 'https://example.com/api?filter%5Bstatus%5D=active';
+
+		$this->fetch_roots( $chart_id, $encoded_url );
+		$this->assertSame( array( $basic ), $this->sent_authorization );
+
+		$headers = $this->save_json_source( $chart_id, array( 'url' => $encoded_url ) );
+		$this->assertSame( self::SAVED_AUTH, $headers['auth'] );
+	}
+
+	/**
+	 * The JSON source ability uses the saved credentials for their endpoint only.
+	 */
+	public function test_ability_uses_saved_credentials_for_their_endpoint_only() {
+		$chart_id = $this->create_chart();
+		$basic    = 'Basic ' . base64_encode( self::SAVED_AUTH['username'] . ':' . self::SAVED_AUTH['password'] );
+		$module   = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Abilities::NAME );
+		// The JSON source is a Pro feature.
+		add_filter( 'visualizer_is_pro', '__return_true' );
+		$input    = array(
+			'chart_id' => $chart_id,
+			'source'   => 'json',
+			'dry_run'  => true,
+		);
+
+		$module->executeSetDataSource( $input + array( 'url' => 'https://example.com/api' ) );
+		$this->assertSame( array( $basic ), array_values( array_unique( $this->sent_authorization ) ) );
+
+		$this->sent_authorization = array();
+		$module->executeSetDataSource( $input + array( 'url' => 'https://example.com/headers' ) );
+		$this->assertSame( array( '' ), array_values( array_unique( $this->sent_authorization ) ) );
+	}
+
+	/**
 	 * A data fetch from the chart editor with empty credential fields uses the saved credentials.
 	 * A next page on another origin does not get them.
 	 */

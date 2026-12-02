@@ -937,7 +937,7 @@ class Visualizer_Module {
 	public static function get_saved_json_auth( $chart_id, $url ) {
 		$headers   = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, true );
 		$saved_url = trim( (string) get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true ) );
-		if ( ! is_array( $headers ) || empty( $headers['auth'] ) || '' === $saved_url || trim( $url ) !== $saved_url ) {
+		if ( ! is_array( $headers ) || empty( $headers['auth'] ) || ! self::is_json_endpoint( $saved_url, $url ) ) {
 			return null;
 		}
 		$auth = $headers['auth'];
@@ -948,18 +948,40 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Tells whether a request address is the saved JSON endpoint of a chart.
+	 *
+	 * The chart editor prints the saved endpoint with esc_url(), which encodes some characters. The form then
+	 * sends that encoded address, so it counts as the saved endpoint too.
+	 *
+	 * @param string $saved_url The saved JSON endpoint.
+	 * @param string $url       The address of the request.
+	 * @return bool
+	 */
+	private static function is_json_endpoint( $saved_url, $url ) {
+		$url = trim( $url );
+		return '' !== $saved_url && ( $url === $saved_url || $url === esc_url_raw( $saved_url ) );
+	}
+
+	/**
 	 * Saves a chart's JSON endpoint, recording the user who changes it as the WooCommerce report user.
 	 *
 	 * A scheduled refresh of the endpoint then uses this user's report access,
-	 * not the access of whoever authorized an earlier endpoint.
+	 * not the access of whoever authorized an earlier endpoint. Saved credentials belong to the endpoint
+	 * they were saved for, so a new endpoint removes them.
 	 *
 	 * @param int    $chart_id The chart ID.
-	 * @param string $url      The JSON endpoint.
+	 * @param string $url      The JSON endpoint, with slashes.
 	 * @return void
 	 */
 	public static function update_json_url( $chart_id, $url ) {
-		if ( get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true ) !== $url ) {
+		$saved_url = trim( (string) get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true ) );
+		if ( $saved_url !== $url ) {
 			update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
+		}
+		$headers = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, true );
+		if ( is_array( $headers ) && isset( $headers['auth'] ) && ! self::is_json_endpoint( $saved_url, wp_unslash( $url ) ) ) {
+			unset( $headers['auth'] );
+			update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, wp_slash( $headers ) );
 		}
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, $url );
 	}
