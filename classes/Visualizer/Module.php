@@ -975,7 +975,8 @@ class Visualizer_Module {
 	 * Returns the ID of the image that was saved for a chart.
 	 *
 	 * A chart copied by an older version can point to the image of its source chart, also after that image is deleted.
-	 * The file of an image keeps the name it was saved with; WordPress adds a suffix when a user edits the image.
+	 * The file of an image keeps the name it was saved with. WordPress adds a suffix for a name that is in use, for an
+	 * image that a user edits, and for a large image that it scales or rotates.
 	 *
 	 * @param int $chart_id The chart ID.
 	 * @return int The attachment ID, or 0 when the chart has no image of its own.
@@ -983,7 +984,7 @@ class Visualizer_Module {
 	public static function get_chart_image_id( $chart_id ) {
 		$attachment_id = (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, true );
 		$saved_name    = preg_quote( pathinfo( self::chart_image_filename( $chart_id ), PATHINFO_FILENAME ), '/' );
-		if ( $attachment_id && preg_match( '/^' . $saved_name . '(-[^.]+)?\.png$/', basename( (string) get_attached_file( $attachment_id ) ) ) ) {
+		if ( $attachment_id && preg_match( '/^' . $saved_name . '(-(\d+|e\d+|scaled|rotated))*\.png\z/', basename( (string) get_attached_file( $attachment_id ) ) ) ) {
 			return $attachment_id;
 		}
 		return 0;
@@ -993,7 +994,7 @@ class Visualizer_Module {
 	 * Get chart image.
 	 *
 	 * @param WP_Post|null $chart The chart post.
-	 * @return array{csv: string} The image tag of the saved chart image, or an empty string.
+	 * @return array{csv: string} The `csv` value is the image tag of the saved chart image, or an empty string.
 	 */
 	public function _getImage( $chart = null ) {
 		$image = '';

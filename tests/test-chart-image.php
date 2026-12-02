@@ -148,8 +148,15 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 		$this->assertStringContainsString( '<img', $this->render_as_image( $source_id ) );
 
 		// WordPress adds a suffix to the file name when a user edits the image. The chart keeps that image.
-		update_attached_file( $new_image_id, str_replace( '.png', '-e1700000000000.png', (string) get_attached_file( $new_image_id ) ) );
-		$this->assertStringContainsString( '<img', $this->render_as_image( $source_id ) );
+		$saved_file = (string) get_attached_file( $new_image_id );
+		foreach ( array( '-e1700000000000', '-1', '-1-scaled' ) as $suffix ) {
+			update_attached_file( $new_image_id, str_replace( '.png', $suffix . '.png', $saved_file ) );
+			$this->assertStringContainsString( '<img', $this->render_as_image( $source_id ), $suffix );
+		}
+
+		// Another suffix is not a name that WordPress gives to the saved image.
+		update_attached_file( $new_image_id, str_replace( '.png', '-backup.png', $saved_file ) );
+		$this->assertStringNotContainsString( '<img', $this->render_as_image( $source_id ) );
 	}
 
 	/**
