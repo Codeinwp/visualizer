@@ -148,6 +148,26 @@ async function regenerate( modal ) {
 
 // Chart code that writes the number of data rows, so a test can see which data the preview used.
 const ROW_COUNT_CODE = 'd3.select( container ).append( "p" ).attr( "class", "rows" ).text( "rows: " + data.length );';
+// The answer of the server to an import of two rows, and the CSV the editor shows for it.
+const IMPORTED = { success: true, data: { series: [ { label: 'a', type: 'string' }, { label: 'b', type: 'number' } ], data: [ [ 'x', 1 ], [ 'y', 2 ] ] } };
+const IMPORTED_CSV = 'a,b\nstring,number\nx,1\ny,2';
+const IMPORT_URL = 'https://example.com/data.csv';
+
+/**
+ * Start a URL import in the builder. The URL source belongs to the Pro plan, so the page gets its flag.
+ *
+ * @param {import('@playwright/test').Page}    page  Page.
+ * @param {import('@playwright/test').Locator} modal Builder modal.
+ */
+async function importUrl( page, modal ) {
+	await page.evaluate( () => {
+		window.vizAIBuilder.isPro = true;
+	} );
+	await modal.getByText( 'URL', { exact: true } ).click();
+	await modal.getByPlaceholder( IMPORT_URL ).fill( IMPORT_URL );
+	await modal.getByText( 'Import URL', { exact: true } ).click();
+}
+
 // The same chart code, failing with more than one row.
 const TOO_MANY_ROWS_CODE = 'if ( data.length > 1 ) { throw new Error( "too many rows" ); } ' + ROW_COUNT_CODE;
 // A generation and a repair each wait two seconds for their job, so their result needs more than the default wait.
@@ -161,7 +181,7 @@ const TOO_FEW_ROWS_CODE = 'if ( data.length < 2 ) { throw new Error( "too few ro
  * @param {import('@wordpress/e2e-test-utils-playwright').Admin} admin Admin utilities.
  * @param {import('@playwright/test').Page}                      page  Page.
  * @param {string}                                               code  Chart code.
- * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator}>} The builder modal and its preview frame, after the preview shows the row.
+ * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator, chartId: number}>} The builder modal and its preview frame, after the preview shows the row, and the chart ID.
  */
 async function openSavedChart( admin, page, code ) {
 	await admin.visitAdminPage( 'admin.php?page=visualizer' );
@@ -174,7 +194,7 @@ async function openSavedChart( admin, page, code ) {
 	const modal = page.locator( '.viz-ai-builder-modal' );
 	const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
 	await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
-	return { modal, preview };
+	return { modal, preview, chartId };
 }
 
 /**
@@ -684,6 +704,84 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect.poll( () => uploads.length ).toBe( 2 );
 		await uploads[ 1 ].continue();
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3', { timeout: REPAIR_TIMEOUT_MS } );
+	} );
+
+	test( 'uploads text restored while the upload of an edit is pending', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+		const csv = modal.locator( 'textarea' ).first();
+		const saved = await csv.inputValue();
+		await csv.fill( IMPORTED_CSV );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+		await csv.fill( saved );
+
+		await uploads[ 0 ].continue();
+		await expect.poll( () => uploads.length ).toBe( 2 );
+		await uploads[ 1 ].continue();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+	} );
+
+	test( 'uploads an edit after the same import ran twice', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ( route.request().postData() || '' ).includes( 'file_url' ) ) {
+				await route.fulfill( { json: IMPORTED } );
+			} else {
+				await route.fallback();
+			}
+		} );
+
+		const csv = modal.locator( 'textarea' ).first();
+		await importUrl( page, modal );
+		await expect( csv ).toHaveValue( IMPORTED_CSV );
+		await importUrl( page, modal );
+		await expect( csv ).toHaveValue( IMPORTED_CSV );
+
+		await csv.fill( IMPORTED_CSV + '\nz,3' );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
+	} );
+
+	test( 'locks the data source during an import', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+
+		const imports = await holdAjax( page, 'file_url' );
+		await importUrl( page, modal );
+		await expect.poll( () => imports.length ).toBe( 1 );
+		await modal.getByText( 'Manual', { exact: true } ).click();
+		await expect( modal.getByPlaceholder( IMPORT_URL ) ).toBeDisabled();
+
+		await imports[ 0 ].fulfill( { json: IMPORTED } );
+		await expect( modal.locator( 'textarea' ).first() ).toHaveValue( IMPORTED_CSV );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+	} );
+
+	test( 'publishes from a reopened builder after the upload from before the close answered', async ( { admin, page } ) => {
+		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+		let saves = 0;
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ( route.request().postData() || '' ).includes( 'visualizer-ai-save' ) ) {
+				saves++;
+			}
+			await route.fallback();
+		} );
+		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+		await modal.getByRole( 'button', { name: 'Cancel', exact: true } ).click();
+		await expect( modal ).toHaveCount( 0 );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		// Without a write before it, Publish starts at once.
+		await page.waitForTimeout( 1000 );
+		expect( saves ).toBe( 0 );
+
+		await uploads[ 0 ].continue();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		expect( saves ).toBe( 1 );
 	} );
 
 	test( 'does not upload the data of a generation after the builder closes', async ( { admin, page } ) => {

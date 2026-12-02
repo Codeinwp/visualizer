@@ -5,7 +5,7 @@ import { useState, useRef, useEffect } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { Box, Flex, Stack, Text } from '@chakra-ui/react';
 import { HotTable } from '@handsontable/react';
-import { uploadCsvString, uploadFile, uploadFileUrl } from './api';
+import { queueWrite, uploadCsvString, uploadFile, uploadFileUrl } from './api';
 
 // ── Warm neutral palette ──────────────────────────────────────────────────────
 const C = {
@@ -103,11 +103,14 @@ const SOURCES = [
 const SAMPLE_CSV      = `Task,Hours per Day\nstring,number\nWork,11\nEat,2\nCommute,2\nWatch TV,2\nSleep,7`;
 const PLACEHOLDER_CSV = `Month,Revenue,Costs\nstring,number,number\nJan,45000,32000\nFeb,52000,38000`;
 
-export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoaded, initialCsvText = '', openRef, uploadQueueRef, disabled = false, dataWarning = null, onClearWarning = null } ) {
+export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoaded, initialCsvText = '', openRef, disabled: builderLocked = false, dataWarning = null, onClearWarning = null } ) {
 	const isPro = !! window?.vizAIBuilder?.isPro;
 	const [ source,  setSource  ] = useState( 'manual' );
 	const [ loading, setLoading ] = useState( false );
 	const [ error,   setError   ] = useState( null );
+	// An import replaces the rows of the editors, so the editors wait for it.
+	const [ importing, setImporting ] = useState( false );
+	const disabled = builderLocked || importing;
 
 	// Manual — pre-load sample data for new charts (no initialCsvText means no existing data).
 	const [ csvText, setCsvText ] = useState( initialCsvText || SAMPLE_CSV );
@@ -120,12 +123,11 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	// File
 	const [ file, setFile ] = useState( null );
 	const fileInputRef = useRef( null );
-	// Skip the initial auto-upload only when editing existing data.
-	const skipUploadRef = useRef( !! initialCsvText );
 	const uploadSeqRef  = useRef( 0 );
 
 	// URL
 	const [ fileUrl, setFileUrl ] = useState( '' );
+	// The CSV that the server holds after the uploads in the queue.
 	const lastCsvRef = useRef( null );
 
 	function parseCsv( text ) {
@@ -195,7 +197,6 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	function switchSource( id ) {
 		if ( id === 'manual' && source === 'sheet' ) {
 			const cleaned = cleanGrid( sheetRows );
-			skipUploadRef.current = true;
 			setSheetRows( cleaned );
 			setCsvText( gridToCsv( cleaned ) );
 		}
@@ -209,8 +210,6 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	// Populate manual textarea from initialCsvText (edit mode), without triggering upload.
 	useEffect( () => {
 		if ( ! initialCsvText ) return;
-		// Text that equals the current text starts no upload, so it has nothing to skip.
-		if ( initialCsvText !== csvText ) skipUploadRef.current = true;
 		lastCsvRef.current = initialCsvText.trim();
 		setCsvText( initialCsvText );
 	}, [ initialCsvText ] ); // eslint-disable-line react-hooks/exhaustive-deps
@@ -218,8 +217,6 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	// Manual CSV: debounce 700 ms — uploads whenever the full CSV text changes.
 	useEffect( () => {
 		if ( ( source !== 'manual' && source !== 'sheet' ) || ! csvText.trim() || ! chartId || ! uploadNonce ) return;
-		// The skip belongs to the CSV that arrives now, also while the builder is locked. Kept, it drops the next edit.
-		if ( skipUploadRef.current ) { skipUploadRef.current = false; return; }
 		if ( disabled ) return;
 		const trimmed = csvText.trim();
 		if ( lastCsvRef.current === trimmed ) return;
@@ -228,10 +225,10 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 			setError( __( 'CSV must include header and types rows.', 'visualizer' ) );
 			return;
 		}
-		const t = setTimeout( () => runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ), ( r ) => {
-			onDataReady( r.series, r.data );
+		const t = setTimeout( () => {
 			lastCsvRef.current = trimmed;
-		} ), 700 );
+			runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ), ( r ) => onDataReady( r.series, r.data ) );
+		}, 700 );
 		return () => clearTimeout( t );
 	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -240,7 +237,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	function runUpload( request, apply ) {
 		const seq = ++uploadSeqRef.current;
 		setLoading( true ); setError( null );
-		uploadQueueRef.current = uploadQueueRef.current.then( async () => {
+		return queueWrite( async () => {
 			// A closed builder starts no upload: it would replace newer rows of the chart.
 			if ( ! openRef.current ) return;
 			try {
@@ -251,7 +248,6 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 				if ( seq === uploadSeqRef.current ) setLoading( false );
 			}
 		} );
-		return uploadQueueRef.current;
 	}
 
 	// Shows imported rows in the manual editor, without an upload of the same rows.
@@ -259,21 +255,27 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		onDataReady( r.series, r.data );
 		const csv = buildCsv( r.series, r.data );
 		if ( csv ) {
-			skipUploadRef.current = true;
+			lastCsvRef.current = csv.trim();
 			setCsvText( csv );
 		}
 		setSource( 'manual' );
 	}
 
+	async function runImport( request ) {
+		setImporting( true );
+		await runUpload( request, applyImport );
+		setImporting( false );
+	}
+
 	// File and URL import are manual (button-triggered).
 	async function handleImportFile() {
 		if ( disabled || ! file || ! chartId ) return;
-		await runUpload( () => uploadFile( chartId, uploadNonce, file ), applyImport );
+		await runImport( () => uploadFile( chartId, uploadNonce, file ) );
 	}
 
 	async function handleImportUrl() {
 		if ( disabled || ! fileUrl.trim() || ! chartId ) return;
-		await runUpload( () => uploadFileUrl( chartId, uploadNonce, fileUrl.trim() ), applyImport );
+		await runImport( () => uploadFileUrl( chartId, uploadNonce, fileUrl.trim() ) );
 	}
 
 	// Keep spreadsheet grid in sync with CSV when switching sources or external updates.

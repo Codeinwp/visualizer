@@ -10,7 +10,7 @@ import { __ } from '@wordpress/i18n';
 import { Box, Flex, Spinner, Text } from '@chakra-ui/react';
 import CodeMirror from '@uiw/react-codemirror';
 import { javascript } from '@codemirror/lang-javascript';
-import { createChart, getChartNonce, fetchChart, saveChart, generateChart, pollStatus, uploadCsvString } from './api';
+import { createChart, getChartNonce, fetchChart, saveChart, generateChart, pollStatus, queueWrite, uploadCsvString } from './api';
 import DataSource from './DataSource';
 
 /** How long the sandbox gets to answer before the render counts as failed. */
@@ -219,8 +219,6 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const busyRef = useRef( false );
 	const openRef = useRef( true );
 	useEffect( () => () => { openRef.current = false; }, [] );
-	// The data source mounts again when the code editor closes, and its uploads stay in one queue.
-	const uploadQueueRef = useRef( Promise.resolve() );
 	// A late answer of the chart load or of Publish must not meet newer code or data.
 	const isLocked = generating || fixing || saving || loading;
 	const canGenerate = !! prompt?.trim() && ! isLocked;
@@ -475,9 +473,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 						try {
 							const trimmedCsv = String( dataCsv ).trim();
 							// The data of the job waits for the uploads of the data source, so the server keeps the rows of the job.
-							const upload = uploadQueueRef.current.then( () => openRef.current && uploadCsvString( chartId, uploadNonce, trimmedCsv ) );
-							uploadQueueRef.current = upload.catch( () => {} );
-							const parsed = await upload;
+							const parsed = await queueWrite( () => openRef.current && uploadCsvString( chartId, uploadNonce, trimmedCsv ) );
 							// The builder closed during the wait.
 							if ( ! parsed ) return;
 							generated = { csv: trimmedCsv, parsed };
@@ -589,7 +585,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		setSaving( true );
 		setSaveError( null );
 		try {
-			const res = await saveChart( chartId, title.trim() || __( 'AI Chart', 'visualizer' ), code );
+			const res = await queueWrite( () => openRef.current && saveChart( chartId, title.trim() || __( 'AI Chart', 'visualizer' ), code ) );
+			// The builder closed during the wait.
+			if ( ! res ) return;
 			setShortcode( res.shortcode );
 		} catch ( e ) {
 			setSaveError( e.message );
@@ -750,7 +748,6 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 
 					<DataSource
 						openRef={ openRef }
-						uploadQueueRef={ uploadQueueRef }
 						chartId={ chartId }
 						uploadNonce={ uploadNonce }
 						onDataReady={ handleDataReady }

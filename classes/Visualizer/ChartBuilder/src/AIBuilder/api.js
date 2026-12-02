@@ -29,6 +29,23 @@ async function post( action, body, options = {} ) {
 	return json.data;
 }
 
+// One queue for the data and code writes of every builder on the page. A write that started before a builder
+// closed answers before a write of the builder that opens next, so the server keeps the newer rows and code.
+let writeQueue = Promise.resolve();
+
+/**
+ * Run a write after the writes queued before it.
+ *
+ * @template T
+ * @param {() => T|Promise<T>} write Starts the write.
+ * @return {Promise<T>} The result of the write.
+ */
+export function queueWrite( write ) {
+	const result = writeQueue.then( write );
+	writeQueue = result.catch( () => {} );
+	return result;
+}
+
 /** Create an auto-draft chart post. Returns { chart_id, upload_nonce }. */
 export async function createChart() {
 	return post( 'visualizer-ai-create', {} );
