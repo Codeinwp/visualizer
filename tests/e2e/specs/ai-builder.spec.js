@@ -756,8 +756,8 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 	} );
 
-	test( 'publishes from a reopened builder after the upload from before the close answered', async ( { admin, page } ) => {
-		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+	test( 'publishes after the upload before it answered', async ( { admin, page } ) => {
+		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 
 		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
 		let saves = 0;
@@ -769,11 +769,6 @@ test.describe( 'AI Chart Builder preview', () => {
 		} );
 		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
 		await expect.poll( () => uploads.length ).toBe( 1 );
-		await modal.getByRole( 'button', { name: 'Cancel', exact: true } ).click();
-		await expect( modal ).toHaveCount( 0 );
-
-		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
 		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
 		// Without a write before it, Publish starts at once.
 		await page.waitForTimeout( 1000 );
@@ -782,6 +777,33 @@ test.describe( 'AI Chart Builder preview', () => {
 		await uploads[ 0 ].continue();
 		await expect( modal ).toContainText( '[visualizer id=' );
 		expect( saves ).toBe( 1 );
+	} );
+
+	test( 'shows the rows of an upload that answered before the builder closed', async ( { admin, page } ) => {
+		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await modal.getByRole( 'button', { name: 'Cancel', exact: true } ).click();
+		await expect( modal ).toHaveCount( 0 );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( modal.locator( 'textarea' ).first() ).toHaveValue( IMPORTED_CSV );
+	} );
+
+	test( 'shows the rows of an upload that answers after the builder opened again', async ( { admin, page } ) => {
+		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+		await modal.getByRole( 'button', { name: 'Cancel', exact: true } ).click();
+		await expect( modal ).toHaveCount( 0 );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( modal ).toHaveCount( 1 );
+		await uploads[ 0 ].continue();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( modal.locator( 'textarea' ).first() ).toHaveValue( IMPORTED_CSV );
 	} );
 
 	test( 'does not upload the data of a generation after the builder closes', async ( { admin, page } ) => {

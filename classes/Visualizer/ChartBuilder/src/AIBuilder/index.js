@@ -259,7 +259,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 			setChartId( parseInt( initialChartId, 10 ) );
 			Promise.all( [
 				getChartNonce( initialChartId ),
-				fetchChart( initialChartId ),
+				// The answer comes after the queued writes, so it has the rows and code the chart holds now.
+				queueWrite( () => fetchChart( initialChartId ) ),
 			] )
 				.then( ( [ nonceRes, chartRes ] ) => {
 					setUploadNonce( nonceRes.upload_nonce );
@@ -280,14 +281,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 						}
 					};
 
-					// Prefer localized chart if present; fall back to fetch response.
-					const chartKey = 'visualizer-' + initialChartId;
-					const existing = window.visualizer?.charts?.[ chartKey ];
-					if ( existing ) {
-						applyExisting( existing );
-					} else if ( chartRes ) {
-						applyExisting( chartRes );
-					}
+					// The chart of the page is older than the last write of a builder that closed.
+					const existing = chartRes || window.visualizer?.charts?.[ 'visualizer-' + initialChartId ];
+					if ( existing ) applyExisting( existing );
 				} )
 				.catch( ( e ) => setInitError( e.message ) )
 				.finally( () => setLoading( false ) );
