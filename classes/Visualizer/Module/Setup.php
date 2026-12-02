@@ -72,7 +72,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addFilter( 'wp_get_revision_ui_diff', 'remove_unreadable_rows_from_revision_diff', 10, 3 );
 		$this->_addFilter( Visualizer_Plugin::FILTER_GET_CHART_SETTINGS, 'remove_image_of_unreadable_rows', 10, 2 );
 		$this->_addAction( 'transition_post_status', 'delete_image_after_status_change', null, 10, 3 );
-		$this->_addAction( 'xmlrpc_call', 'restrict_xmlrpc_to_readable_rows' );
+		$this->_addFilter( 'xmlrpc_enabled', 'restrict_xmlrpc_to_readable_rows' );
 		$this->_addAction( 'added_post_meta', 'delete_image_after_query_change', null, 10, 3 );
 		$this->_addAction( 'updated_post_meta', 'delete_image_after_query_change', null, 10, 3 );
 		$this->_addFilter( 'map_meta_cap', 'deny_json_headers_meta_caps', 10, 4 );
@@ -362,16 +362,19 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	 * Applies the rule for the stored rows to an XML-RPC request.
 	 *
 	 * The XML-RPC methods of WordPress return the content of each post that its user can edit, and the content
-	 * of a chart is its rows. No screen of the plugin uses XML-RPC.
+	 * of a chart is its rows. No screen of the plugin uses XML-RPC. Each method runs this filter when its user
+	 * logs in, before it checks what the user can do.
 	 *
-	 * @return void
+	 * @param bool $is_enabled Whether XML-RPC is enabled.
+	 * @return bool
 	 */
-	public function restrict_xmlrpc_to_readable_rows() {
+	public function restrict_xmlrpc_to_readable_rows( $is_enabled ) {
 		$this->_addFilter( 'map_meta_cap', 'deny_chart_with_unreadable_rows', 10, 4 );
+		return $is_enabled;
 	}
 
 	/**
-	 * Refuses the edit of a chart, or of a chart revision, for a user who cannot read its rows.
+	 * Refuses a chart, or a chart revision, to a user who cannot read its rows.
 	 *
 	 * @param string[] $caps    The primitive capabilities that the user needs.
 	 * @param string   $cap     The capability that is checked.
@@ -380,7 +383,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	 * @return string[]
 	 */
 	public function deny_chart_with_unreadable_rows( $caps, $cap, $user_id, $args ) {
-		if ( 'edit_post' !== $cap || empty( $args[0] ) ) {
+		if ( ! in_array( $cap, array( 'edit_post', 'read_post' ), true ) || empty( $args[0] ) ) {
 			return $caps;
 		}
 		$parent_id = wp_is_post_revision( $args[0] );

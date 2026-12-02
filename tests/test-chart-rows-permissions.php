@@ -512,17 +512,45 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * XML-RPC gives the chart and its revisions only to a user who can read the rows.
+	 * An XML-RPC method gives the chart only to a user who can read the rows.
+	 *
+	 * @dataProvider xmlrpc_methods
+	 *
+	 * @param string $method The method of the XML-RPC server.
+	 * @param int[]  $order  The places of the blog, the user, the password, the chart and the fields in the arguments.
 	 */
-	public function test_xmlrpc_gives_rows_only_to_a_user_who_passes_the_rule() {
-		require_once ABSPATH . WPINC . '/class-IXR.php';
-		require_once ABSPATH . WPINC . '/class-wp-xmlrpc-server.php';
+	public function test_xmlrpc_gives_rows_only_to_a_user_who_passes_the_rule( $method, $order ) {
 		$this->create_revision( '2020-01-01 00:00:00', get_post_field( 'post_content', $this->chart_id, 'raw' ) );
 
-		$this->assertStringContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->editor_id, 'wp_getPost' ) );
-		$this->assertStringContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->editor_id, 'wp_getRevisions' ) );
-		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->author_id, 'wp_getPost' ) );
-		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->author_id, 'wp_getRevisions' ) );
+		// The Author calls first: the rule must hold for the first call of a request.
+		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->author_id, $method, $order ) );
+		$this->assertStringContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->editor_id, $method, $order ) );
+	}
+
+	/**
+	 * The XML-RPC methods that return the content of a post or of its revisions.
+	 *
+	 * @return array<string, array{0: string, 1: int[]}>
+	 */
+	public function xmlrpc_methods() {
+		return array(
+			'wp.getPost'         => array( 'wp_getPost', array( 0, 1, 2, 3, 4 ) ),
+			'wp.getRevisions'    => array( 'wp_getRevisions', array( 0, 1, 2, 3, 4 ) ),
+			'blogger.getPost'    => array( 'blogger_getPost', array( 0, 2, 3, 1, 4 ) ),
+			'metaWeblog.getPost' => array( 'mw_getPost', array( 3, 1, 2, 0, 4 ) ),
+		);
+	}
+
+	/**
+	 * XML-RPC does not give the rows of an older revision with a post-type query after the chart got other data.
+	 */
+	public function test_xmlrpc_keeps_the_rows_of_an_older_revision() {
+		$revision_id = $this->create_revision( '2020-01-01 00:00:00', get_post_field( 'post_content', $this->chart_id, 'raw' ) );
+		update_metadata( 'post', $revision_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
+		delete_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG );
+
+		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->author_id, 'wp_getRevisions', array( 0, 1, 2, 3, 4 ) ) );
+		$this->assertStringContainsString( self::PRIVATE_CELL, $this->read_xmlrpc( $this->editor_id, 'wp_getRevisions', array( 0, 1, 2, 3, 4 ) ) );
 	}
 
 	/**
@@ -530,11 +558,16 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	 *
 	 * @param int    $user_id The user who calls.
 	 * @param string $method  The method of the XML-RPC server.
+	 * @param int[]  $order   The places of the blog, the user, the password, the chart and the fields in the arguments.
 	 * @return string
 	 */
-	private function read_xmlrpc( $user_id, $method ) {
+	private function read_xmlrpc( $user_id, $method, $order ) {
+		require_once ABSPATH . WPINC . '/class-IXR.php';
+		require_once ABSPATH . WPINC . '/class-wp-xmlrpc-server.php';
+		$args = array_combine( $order, array( 1, get_userdata( $user_id )->user_login, 'password', $this->chart_id, array( 'post' ) ) );
+		ksort( $args );
 		$server = new wp_xmlrpc_server();
-		return (string) wp_json_encode( $server->$method( array( 1, get_userdata( $user_id )->user_login, 'password', $this->chart_id, array( 'post' ) ) ) );
+		return (string) wp_json_encode( $server->$method( $args ) );
 	}
 
 	/**
