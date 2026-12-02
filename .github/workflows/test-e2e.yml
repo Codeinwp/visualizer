@@ -34,6 +34,9 @@ jobs:
         run: composer install --no-dev
       - name: Start wp-env
         run: npx wp-env start
+      - name: Install the plugins the tests need
+        # The afterStart script of .wp-env.json installs them too, but they do not stay on the runner.
+        run: npx wp-env run tests-cli wp plugin install classic-editor elementor --activate
       - name: Run the tests
         run: |
           npm run test:e2e:playwright
