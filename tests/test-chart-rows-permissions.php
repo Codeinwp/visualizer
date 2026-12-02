@@ -19,6 +19,13 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	const PRIVATE_CELL = 'Private post title 4f1c';
 
 	/**
+	 * The data of the picture that the chart editor saves in the settings. The picture shows the rows.
+	 *
+	 * @var string
+	 */
+	const PRIVATE_IMAGE = 'UFJJVkFURQ';
+
+	/**
 	 * The chart owner: an Author, who cannot read the private posts of other users.
 	 *
 	 * @var int
@@ -66,7 +73,8 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 			$this->chart_id,
 			Visualizer_Plugin::CF_SETTINGS,
 			array(
-				'legend'  => array( 'labels' => $font ),
+				'legend'    => array( 'labels' => $font ),
+				'chart-img' => 'data:image/png;base64,' . self::PRIVATE_IMAGE,
 				'tooltip' => array( 'intersect' => '' ),
 				'xAxes'   => array( 'scaleLabel' => $font ),
 				'yAxes'   => array( 'scaleLabel' => $font ),
@@ -123,7 +131,9 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 		$this->assertStringContainsString( self::PRIVATE_CELL, $this->$reader() );
 
 		wp_set_current_user( $this->author_id );
-		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->$reader() );
+		$read = $this->$reader();
+		$this->assertStringNotContainsString( self::PRIVATE_CELL, $read );
+		$this->assertStringNotContainsString( self::PRIVATE_IMAGE, $read );
 
 		wp_publish_post( $this->chart_id );
 		$this->assertStringContainsString( self::PRIVATE_CELL, $this->$reader() );
@@ -169,13 +179,48 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * The block editor field gives the rendered chart image to a user who can read the rows.
+	 */
+	public function test_reader_gives_the_chart_image_to_a_user_who_passes_the_rule() {
+		wp_set_current_user( $this->editor_id );
+		$this->assertStringContainsString( self::PRIVATE_IMAGE, $this->read_block_field() );
+	}
+
+	/**
+	 * The revision comparison of WordPress gives the chart content only to a user who can read the rows.
+	 */
+	public function test_revision_comparison_gives_rows_only_to_a_user_who_passes_the_rule() {
+		wp_set_current_user( $this->editor_id );
+		$this->assertStringContainsString( self::PRIVATE_CELL, $this->read_revision_comparison() );
+
+		wp_set_current_user( $this->author_id );
+		$this->assertStringNotContainsString( self::PRIVATE_CELL, $this->read_revision_comparison() );
+	}
+
+	/**
+	 * Compare the chart with no older revision, as the revisions screen does through `wp_ajax_get_revision_diffs()`.
+	 *
+	 * @return string
+	 */
+	private function read_revision_comparison() {
+		require_once ABSPATH . 'wp-admin/includes/revision.php';
+		return (string) wp_json_encode( wp_get_revision_ui_diff( $this->chart_id, 0, $this->chart_id ) );
+	}
+
+	/**
 	 * A manual editor does not have the rows that its user cannot read. Its content does not replace them, and
 	 * no upload of that user removes the post-type query. The content of a user who can read them is saved.
 	 */
 	public function test_manual_editor_does_not_replace_rows_that_its_user_cannot_read() {
 		wp_set_current_user( $this->author_id );
-		foreach ( array( "x,y\nstring,number\nEdited cell,2", '' ) as $chart_data ) {
-			$this->save_text_editor( $chart_data );
+		$saves = array(
+			array( "x,y\nstring,number\nEdited cell,2", '' ),
+			array( '', '' ),
+			// A request that names the post-type query as its source brings other data too.
+			array( "x,y\nstring,number\nEdited cell,2", Visualizer_Plugin::CF_SOURCE_FILTER ),
+		);
+		foreach ( $saves as list( $chart_data, $source ) ) {
+			$this->save_text_editor( $chart_data, $source );
 			$this->assertStringContainsString( self::PRIVATE_CELL, get_post_field( 'post_content', $this->chart_id, 'raw' ) );
 			$this->assertSame( array( 'type' => 'post' ), get_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, true ) );
 			$this->assertFalse( Visualizer_Module::can_read_chart_rows( $this->chart_id ) );
@@ -192,8 +237,9 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	 * Save the text editor of the chart, as the current user.
 	 *
 	 * @param string $chart_data The content of the editor.
+	 * @param string $source     The data source that the request names.
 	 */
-	private function save_text_editor( $chart_data = "x,y\nstring,number\nEdited cell,2" ) {
+	private function save_text_editor( $chart_data = "x,y\nstring,number\nEdited cell,2", $source = '' ) {
 		$_GET  = array(
 			'nonce' => wp_create_nonce( 'visualizer-upload-data' ),
 			'chart' => $this->chart_id,
@@ -201,8 +247,9 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 		// An earlier upload test can leave its file here, and a file comes before the editor content.
 		$_FILES = array();
 		$_POST = array(
-			'chart_data'  => $chart_data,
-			'editor-type' => 'text',
+			'chart_data'     => $chart_data,
+			'chart_data_src' => $source,
+			'editor-type'    => 'text',
 		);
 		ob_start();
 		try {

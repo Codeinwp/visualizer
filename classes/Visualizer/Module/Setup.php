@@ -69,6 +69,8 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addAction( 'action_scheduler_ensure_recurring_actions', 'ensure_refresh_db_action' );
 		$this->_addFilter( 'visualizer_schedule_refresh_chart', 'refresh_db_for_chart', 10, 3 );
 		$this->_addFilter( 'is_protected_meta', 'protect_chart_meta', 10, 3 );
+		$this->_addFilter( 'wp_get_revision_ui_diff', 'remove_unreadable_rows_from_revision_diff', 10, 3 );
+		$this->_addFilter( Visualizer_Plugin::FILTER_GET_CHART_SETTINGS, 'remove_image_of_unreadable_rows', 10, 2 );
 
 		$this->_addAction( 'admin_init', 'adminInit' );
 		$this->_addAction( 'init', 'setupCustomPostTypes' );
@@ -311,6 +313,40 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		}
 	}
 
+
+	/**
+	 * Removes the chart content from a revision comparison for a user who cannot read the rows of the chart.
+	 *
+	 * WordPress compares the revisions of each post that its user can edit, and the content of a chart is its rows.
+	 *
+	 * @param array<int, array{id: string, name: string, diff: string}> $fields       The compared fields.
+	 * @param WP_Post|false                                             $compare_from The older revision, or false for none.
+	 * @param WP_Post                                                   $compare_to   The newer revision, or the post.
+	 * @return array<int, array{id: string, name: string, diff: string}>
+	 */
+	public function remove_unreadable_rows_from_revision_diff( $fields, $compare_from, $compare_to ) {
+		$parent_id = wp_is_post_revision( $compare_to );
+		if ( Visualizer_Plugin::CPT_VISUALIZER !== get_post_type( $parent_id ? $parent_id : $compare_to ) || self::can_read_chart_rows( $compare_to->ID ) ) {
+			return $fields;
+		}
+		return array_values( wp_list_filter( $fields, array( 'id' => 'post_content' ), 'NOT' ) );
+	}
+
+	/**
+	 * Removes the rendered chart image from the settings for a user who cannot read the rows of the chart.
+	 *
+	 * The chart editor saves a picture of the chart in the `chart-img` setting, and the picture shows the rows.
+	 *
+	 * @param mixed $settings The chart settings.
+	 * @param int   $chart_id The chart ID.
+	 * @return mixed
+	 */
+	public function remove_image_of_unreadable_rows( $settings, $chart_id ) {
+		if ( is_array( $settings ) && isset( $settings['chart-img'] ) && ! self::can_read_chart_rows( $chart_id ) ) {
+			unset( $settings['chart-img'] );
+		}
+		return $settings;
+	}
 
 	/**
 	 * Marks the chart meta as protected.

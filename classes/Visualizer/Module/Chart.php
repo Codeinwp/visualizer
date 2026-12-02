@@ -1313,10 +1313,9 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 
 		do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'Uploading data for chart %d with POST = %s and GET = %s', $chart_id, print_r( $_POST, true ), print_r( $_GET, true ) ), 'debug', __FILE__, __LINE__ );
 
-		// Any other data source removes the post-type query of the chart, and the stored rows stay when it gives no data.
-		// A user who cannot read those rows does not get them in an editor, so that user cannot replace the query.
-		$from_new_query = isset( $_POST['chart_data_src'] ) && Visualizer_Plugin::CF_SOURCE_FILTER === $_POST['chart_data_src'];
-		if ( $can_die && ! $from_new_query && ! self::can_read_chart_rows( $chart_id ) ) {
+		// A new data source removes the post-type query of the chart, and the stored rows stay when it gives no data.
+		// A user who cannot read those rows does not get them in an editor, so that user cannot replace them or the query.
+		if ( $can_die && ! self::can_read_chart_rows( $chart_id ) ) {
 			$render = new Visualizer_Render_Page_Update( array( 'message' => esc_html__( 'You cannot change the data of this chart, because it comes from posts that you cannot read.', 'visualizer' ) ) );
 			$render->render();
 			( defined( 'WP_TESTS_DOMAIN' ) && function_exists( 'tests_add_filter' ) ) ? wp_die() : exit();
