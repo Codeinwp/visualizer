@@ -171,6 +171,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const [ chartId,     setChartId     ] = useState( null );
 	const [ uploadNonce, setUploadNonce ] = useState( null );
 	const [ initError,   setInitError   ] = useState( null );
+	const [ loading,     setLoading     ] = useState( !! initialChartId );
 
 	const [ series,         setSeries         ] = useState( [] );
 	const [ data,           setData           ] = useState( [] );
@@ -216,8 +217,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const codeRef = useRef( null );
 	const latestDataRef = useRef( null );
 	const busyRef = useRef( false );
-	const isLocked = generating || fixing;
-	const canGenerate = !! prompt?.trim() && ! generating && ! fixing;
+	// A late answer of the chart load or of Publish must not meet newer code or data.
+	const isLocked = generating || fixing || saving || loading;
+	const canGenerate = !! prompt?.trim() && ! isLocked;
 
 	// Focus fullscreen overlay and enable Esc close.
 	useEffect( () => {
@@ -285,7 +287,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 						applyExisting( chartRes );
 					}
 				} )
-				.catch( ( e ) => setInitError( e.message ) );
+				.catch( ( e ) => setInitError( e.message ) )
+				.finally( () => setLoading( false ) );
 		} else {
 			createChart()
 				.then( ( res ) => { setChartId( res.chart_id ); setUploadNonce( res.upload_nonce ); } )
@@ -1063,7 +1066,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 								sx={ { '&::placeholder': { color: C.gray3 }, '&:focus': { borderColor: C.dark } } }
 							/>
 						</Box>
-						<PillBtn onClick={ handleSave } disabled={ saving || isLocked } bg={ C.teal }>
+						<PillBtn onClick={ handleSave } disabled={ isLocked } bg={ C.teal }>
 							{ saving ? __( 'Publishing…', 'visualizer' ) : __( 'Publish chart', 'visualizer' ) }
 						</PillBtn>
 					</>

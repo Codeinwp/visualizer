@@ -560,4 +560,36 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 		await expect( modal ).not.toContainText( 'The column headers changed' );
 	} );
+
+	test( 'locks the builder until the saved chart loads', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		const chartId = await saveAIChart( page, ROW_COUNT_CODE );
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+
+		const loads = await holdAjax( page, 'visualizer-ai-fetch' );
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		await expect.poll( () => loads.length ).toBe( 1 );
+		const prompt = modal.getByPlaceholder( 'e.g. Create a grouped bar chart' );
+		await expect( prompt ).toBeDisabled();
+
+		await loads[ 0 ].continue();
+		await expect( prompt ).toBeEnabled();
+		await expect( modal.frameLocator( 'iframe[sandbox="allow-scripts"]' ).locator( '.rows' ) ).toHaveText( 'rows: 1' );
+	} );
+
+	test( 'locks the code while the chart is published', async ( { admin, page } ) => {
+		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+
+		const saves = await holdAjax( page, 'visualizer-ai-save' );
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect.poll( () => saves.length ).toBe( 1 );
+		await modal.getByText( 'Edit code', { exact: true } ).click();
+		await expect( modal.locator( '.cm-content' ) ).toHaveCount( 0 );
+
+		await saves[ 0 ].continue();
+		await expect( modal ).toContainText( '[visualizer id=' );
+	} );
 } );
