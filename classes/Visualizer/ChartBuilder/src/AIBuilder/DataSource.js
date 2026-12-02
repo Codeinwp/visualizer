@@ -124,6 +124,8 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	const skipUploadRef = useRef( !! initialCsvText );
 	const uploadSeqRef  = useRef( 0 );
 	const uploadQueueRef = useRef( Promise.resolve() );
+	const mountedRef = useRef( true );
+	useEffect( () => () => { mountedRef.current = false; }, [] );
 
 	// URL
 	const [ fileUrl, setFileUrl ] = useState( '' );
@@ -242,6 +244,8 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		const seq = ++uploadSeqRef.current;
 		setLoading( true ); setError( null );
 		uploadQueueRef.current = uploadQueueRef.current.then( async () => {
+			// A closed builder starts no upload: it would replace newer rows of the chart.
+			if ( ! mountedRef.current ) return;
 			try {
 				apply( await request() );
 			} catch ( e ) {
