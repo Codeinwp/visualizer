@@ -663,6 +663,29 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
 	} );
 
+	test( 'uploads the data of a generation after the upload before it answered', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
+		const jobs = await holdAjax( page, 'visualizer-ai-status' );
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+
+		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+		await regenerate( modal );
+		await expect.poll( () => jobs.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 1 );
+		const job = page.waitForResponse( ( response ) => response.request() === jobs[ 0 ].request() );
+		await jobs[ 0 ].fallback();
+		await job;
+		// Without an upload before it, the upload of the job starts at once after the job answers.
+		await page.waitForTimeout( 1000 );
+		expect( uploads.length ).toBe( 1 );
+
+		await uploads[ 0 ].continue();
+		await expect.poll( () => uploads.length ).toBe( 2 );
+		await uploads[ 1 ].continue();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3', { timeout: REPAIR_TIMEOUT_MS } );
+	} );
+
 	test( 'does not upload the data of a generation after the builder closes', async ( { admin, page } ) => {
 		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2' } );

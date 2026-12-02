@@ -474,7 +474,13 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					if ( dataCsv && uploadNonce ) {
 						try {
 							const trimmedCsv = String( dataCsv ).trim();
-							generated = { csv: trimmedCsv, parsed: await uploadCsvString( chartId, uploadNonce, trimmedCsv ) };
+							// The data of the job waits for the uploads of the data source, so the server keeps the rows of the job.
+							const upload = uploadQueueRef.current.then( () => openRef.current && uploadCsvString( chartId, uploadNonce, trimmedCsv ) );
+							uploadQueueRef.current = upload.catch( () => {} );
+							const parsed = await upload;
+							// The builder closed during the wait.
+							if ( ! parsed ) return;
+							generated = { csv: trimmedCsv, parsed };
 						} catch ( e ) {
 							dataFailed = true;
 						}
