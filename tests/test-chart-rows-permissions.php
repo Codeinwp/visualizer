@@ -209,6 +209,8 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 				'post_parent'  => $this->chart_id,
 				'post_name'    => $this->chart_id . '-revision-v1',
 				'post_content' => get_post_field( 'post_content', $this->chart_id, 'raw' ),
+				// WordPress takes the revision with the later date as the newer side.
+				'post_date'    => '2020-01-01 00:00:00',
 			)
 		);
 		update_metadata( 'post', $revision_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
