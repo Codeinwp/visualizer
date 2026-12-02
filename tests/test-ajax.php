@@ -1668,7 +1668,7 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 	 *
 	 * @param DOMXPath $xpath    The parsed markup.
 	 * @param string   $input_id The input to check.
-	 * @param string   $expected The value the browser should read back.
+	 * @param string   $expected The value the browser should read back; empty for a field that is not filled.
 	 */
 	private function assertInputIsInert( DOMXPath $xpath, $input_id, $expected ) {
 		$input = $xpath->query( '//input[@id="' . $input_id . '"]' )->item( 0 );
@@ -1699,8 +1699,8 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 	 * A script payload saved through the handler is inert once the editor renders it.
 	 *
 	 * The bytes are stored verbatim, so this is what proves the payload cannot run:
-	 * the rendered markup carries no script element and the value stays a single
-	 * attribute string with no event handler broken out of it.
+	 * the rendered markup carries no script element, and the credential fields are
+	 * empty with no event handler broken out of them.
 	 *
 	 * @requires extension dom
 	 */
@@ -1735,8 +1735,9 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 		$this->assertSame( 0, $dom->getElementsByTagName( 'img' )->length, 'The payload created an img element.' );
 
 		$xpath = new DOMXPath( $dom );
-		$this->assertInputIsInert( $xpath, 'vz-import-json-username', $username_payload );
-		$this->assertInputIsInert( $xpath, 'vz-import-json-password', $password_payload );
+		// The editor does not print saved credentials.
+		$this->assertInputIsInert( $xpath, 'vz-import-json-username', '' );
+		$this->assertInputIsInert( $xpath, 'vz-import-json-password', '' );
 	}
 
 	/**
@@ -1764,7 +1765,8 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 		$this->assertSame( 0, $dom->getElementsByTagName( 'script' )->length, 'The payload created a script element.' );
 
 		$xpath = new DOMXPath( $dom );
-		$this->assertInputIsInert( $xpath, 'vz-import-json-auth', $payload );
+		// The editor does not print saved credentials.
+		$this->assertInputIsInert( $xpath, 'vz-import-json-auth', '' );
 	}
 
 	/**

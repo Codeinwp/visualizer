@@ -82,103 +82,71 @@ class Test_Visualizer_Json_Headers_Xss extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Percent-encoded octets in a stored credential survive to the rendered value.
+	 * Saved credentials in each stored form.
 	 *
-	 * Credentials are base64-encoded into the Authorization header, so the stored
-	 * bytes must be exact. sanitize_text_field() strips %XX octets and would turn
-	 * abc%2Fdef into abcdef, breaking authentication.
+	 * @return array<string, array{0: array<string, string>|string, 1: list<string>}> The saved credentials and the text that must not be rendered.
 	 */
-	public function test_percent_encoded_credentials_render_intact() {
-		$chart_id = $this->create_chart_with_headers(
-			array(
-				'method' => 'get',
-				'auth'   => array(
-					'username' => 'AKIA%2FEXAMPLE%2BKEY',
-					'password' => 'abc%2Fdef',
+	public function saved_credentials() {
+		return array(
+			'username and password' => array(
+				array(
+					'username' => 'api_user',
+					'password' => 'secret123',
 				),
-			)
-		);
-
-		$markup = $this->render_json_screen( $chart_id );
-
-		$this->assertStringContainsString( 'value="AKIA%2FEXAMPLE%2BKEY"', $markup );
-		$this->assertStringContainsString( 'value="abc%2Fdef"', $markup );
-	}
-
-	/**
-	 * A percent-encoded authorization string survives to the rendered value.
-	 */
-	public function test_percent_encoded_authorization_renders_intact() {
-		$chart_id = $this->create_chart_with_headers(
-			array(
-				'method' => 'get',
-				'auth'   => 'SharedKey acct:aGVsbG8%3D',
-			)
-		);
-
-		$markup = $this->render_json_screen( $chart_id );
-
-		$this->assertStringContainsString( 'value="SharedKey acct:aGVsbG8%3D"', $markup );
-	}
-
-	/**
-	 * Payloads already stored in the meta are escaped when the editor renders them.
-	 *
-	 * This covers the sites that stored a payload before the sanitizer existed, so it
-	 * must keep passing independently of the write-side fix.
-	 */
-	public function test_stored_credential_payload_is_escaped_on_render() {
-		$chart_id = $this->create_chart_with_headers(
-			array(
-				'method' => 'get',
-				'auth'   => array(
+				array( 'api_user', 'secret123' ),
+			),
+			'authorization string'  => array(
+				'SharedKey myaccount:aGVsbG8=',
+				array( 'myaccount', 'aGVsbG8=' ),
+			),
+			'payload'               => array(
+				array(
 					'username' => self::PAYLOAD,
-					'password' => self::PAYLOAD,
+					'password' => '"><img src=x onerror=alert(1)>',
 				),
-			)
+				array( 'autofocus', 'img src=x' ),
+			),
 		);
-
-		$markup = $this->render_json_screen( $chart_id );
-
-		$this->assertStringNotContainsString( self::PAYLOAD, $markup );
-		$this->assertStringContainsString( 'x&quot; autofocus onfocus=', $markup );
 	}
 
 	/**
-	 * A stored authorization string payload is escaped when the editor renders it.
+	 * The editor never prints saved credentials, in any stored form, and still renders the credential fields.
+	 *
+	 * @dataProvider saved_credentials
+	 *
+	 * @param array<string, string>|string $auth   The saved credentials.
+	 * @param list<string>                 $absent Text that must not be rendered.
 	 */
-	public function test_stored_authorization_payload_is_escaped_on_render() {
+	public function test_saved_credentials_are_not_rendered( $auth, $absent ) {
 		$chart_id = $this->create_chart_with_headers(
 			array(
 				'method' => 'get',
-				'auth'   => '"><img src=x onerror=alert(1)>',
+				'auth'   => $auth,
 			)
 		);
 
 		$markup = $this->render_json_screen( $chart_id );
 
-		$this->assertStringNotContainsString( '<img src=x', $markup );
-		$this->assertStringContainsString( '&lt;img src=x', $markup );
+		foreach ( $absent as $text ) {
+			$this->assertStringNotContainsString( $text, $markup );
+		}
+		$this->assertStringContainsString( 'id="vz-import-json-username"', $markup );
 	}
 
 	/**
-	 * The editor renders without fatalling when auth is stored as a plain string.
-	 *
-	 * The string form used to reach array_key_exists(), which is a TypeError on
-	 * PHP 8 and took the whole chart editor page down.
+	 * Only a chart with saved credentials gets the control that removes them.
 	 */
-	public function test_authorization_string_renders_without_fatal() {
-		$chart_id = $this->create_chart_with_headers(
+	public function test_remove_control_is_only_for_saved_credentials() {
+		$with    = $this->create_chart_with_headers(
 			array(
 				'method' => 'get',
 				'auth'   => 'SharedKey myaccount:aGVsbG8=',
 			)
 		);
+		$without = $this->create_chart_with_headers( array( 'method' => 'get' ) );
 
-		$markup = $this->render_json_screen( $chart_id );
-
-		$this->assertStringContainsString( 'value="SharedKey myaccount:aGVsbG8="', $markup );
-		$this->assertStringContainsString( 'id="vz-import-json-username"', $markup );
+		$this->assertStringContainsString( 'name="clear_auth"', $this->render_json_screen( $with ) );
+		$this->assertStringNotContainsString( 'name="clear_auth"', $this->render_json_screen( $without ) );
 	}
 
 	/**
@@ -209,25 +177,5 @@ class Test_Visualizer_Json_Headers_Xss extends WP_UnitTestCase {
 
 		$this->assertStringNotContainsString( '<img src=x', $markup );
 		$this->assertStringContainsString( '&lt;img src=x', $markup );
-	}
-
-	/**
-	 * Legitimate credentials still render as usable values in the editor.
-	 */
-	public function test_legitimate_credentials_render_intact() {
-		$chart_id = $this->create_chart_with_headers(
-			array(
-				'method' => 'get',
-				'auth'   => array(
-					'username' => 'api_user',
-					'password' => 'secret123',
-				),
-			)
-		);
-
-		$markup = $this->render_json_screen( $chart_id );
-
-		$this->assertStringContainsString( 'value="api_user"', $markup );
-		$this->assertStringContainsString( 'value="secret123"', $markup );
 	}
 }

@@ -968,22 +968,14 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 			$params['paging'] = sanitize_text_field( $input['json_paging'] );
 		}
 
-		// Credentials saved from the chart editor are reused for the same host only; they are never accepted or returned here.
-		$saved_headers = get_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_HEADERS, true );
-		$saved_url     = (string) get_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_URL, true );
-		$auth          = array();
-		if ( is_array( $saved_headers ) && ! empty( $saved_headers['auth'] ) && '' !== $saved_url && wp_parse_url( $saved_url, PHP_URL_HOST ) === wp_parse_url( $url, PHP_URL_HOST ) && wp_parse_url( $saved_url, PHP_URL_SCHEME ) === wp_parse_url( $url, PHP_URL_SCHEME ) ) {
-			$auth = $saved_headers['auth'];
-			if ( is_array( $auth ) && isset( $auth['username'], $auth['password'] ) ) {
-				$params['username'] = $auth['username'];
-				$params['password'] = $auth['password'];
-			} elseif ( is_string( $auth ) ) {
-				$params['auth'] = $auth;
-			}
-		}
+		// Credentials saved from the chart editor are reused for the same endpoint only; they are never accepted or returned here.
+		// Each source gets them through setAuth(), because a source prints its parameters to the debug log.
+		$auth = self::get_saved_json_auth( $chart->ID, $url );
 
 		// First pass: discover the keys available under the chosen root.
-		$probe = $this->fetchSource( new Visualizer_Source_Json( $params ) );
+		$probe_source = new Visualizer_Source_Json( $params );
+		$probe_source->setAuth( $auth );
+		$probe = $this->fetchSource( $probe_source );
 		if ( is_wp_error( $probe ) ) {
 			return $probe;
 		}
@@ -997,7 +989,9 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 
 		if ( ! $mapping ) {
 			if ( $dry_run ) {
-				$roots = ( new Visualizer_Source_Json( $params ) )->fetchRoots();
+				$roots_source = new Visualizer_Source_Json( $params );
+				$roots_source->setAuth( $auth );
+				$roots = $roots_source->fetchRoots();
 				return array(
 					'id'              => $chart->ID,
 					'source'          => 'json',
@@ -1025,6 +1019,7 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 		}
 
 		$source = new Visualizer_Source_Json( $params );
+		$source->setAuth( $auth );
 		try {
 			$source->fetchFromEditableTable();
 		} catch ( Exception $e ) {
@@ -1053,7 +1048,9 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 
 		$headers = array( 'method' => $params['method'] );
 		if ( $auth ) {
-			$headers['auth'] = $auth;
+			// add_post_meta() removes slashes, and the saved value is already without them.
+			$headers['auth']     = wp_slash( $auth );
+			$headers['auth_url'] = wp_slash( $params['url'] );
 		}
 		add_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_HEADERS, $headers );
 		if ( ! empty( $params['paging'] ) ) {

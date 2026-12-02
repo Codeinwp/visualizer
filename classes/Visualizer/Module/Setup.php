@@ -69,6 +69,8 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addAction( 'action_scheduler_ensure_recurring_actions', 'ensure_refresh_db_action' );
 		$this->_addFilter( 'visualizer_schedule_refresh_chart', 'refresh_db_for_chart', 10, 3 );
 		$this->_addFilter( 'is_protected_meta', 'protect_chart_meta', 10, 3 );
+		$this->_addFilter( 'map_meta_cap', 'deny_json_headers_meta_caps', 10, 4 );
+		$this->_addFilter( 'wxr_export_skip_postmeta', 'skip_json_headers_in_export', 10, 2 );
 
 		$this->_addAction( 'admin_init', 'adminInit' );
 		$this->_addAction( 'init', 'setupCustomPostTypes' );
@@ -326,6 +328,37 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	 */
 	public function protect_chart_meta( $is_protected, $meta_key, $meta_type ) {
 		return $is_protected || ( 'post' === $meta_type && 0 === strpos( (string) $meta_key, 'visualizer-' ) );
+	}
+
+	/**
+	 * Refuses the meta capabilities for the JSON headers of a chart, which hold the saved credentials.
+	 *
+	 * A super administrator of a network passes the capability of every other protected key, and XML-RPC
+	 * returns the custom fields that its user can edit.
+	 *
+	 * @param list<string>      $caps    The primitive capabilities that the user needs.
+	 * @param string            $cap     The capability that is checked.
+	 * @param int               $user_id The user ID.
+	 * @param array<int, mixed> $args    The arguments of the check: the post ID, then the meta key.
+	 * @return list<string>
+	 */
+	public function deny_json_headers_meta_caps( $caps, $cap, $user_id, $args ) {
+		$is_meta_cap = in_array( $cap, array( 'edit_post_meta', 'add_post_meta', 'delete_post_meta' ), true );
+		if ( $is_meta_cap && isset( $args[1] ) && Visualizer_Plugin::CF_JSON_HEADERS === $args[1] ) {
+			return array( 'do_not_allow' );
+		}
+		return $caps;
+	}
+
+	/**
+	 * Leaves the JSON headers of a chart, which hold the saved credentials, out of a WordPress export.
+	 *
+	 * @param bool   $skip     Whether the export leaves the meta out.
+	 * @param string $meta_key The meta key.
+	 * @return bool
+	 */
+	public function skip_json_headers_in_export( $skip, $meta_key ) {
+		return $skip || Visualizer_Plugin::CF_JSON_HEADERS === $meta_key;
 	}
 
 	/**
