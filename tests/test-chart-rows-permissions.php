@@ -534,7 +534,7 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	 */
 	private function read_xmlrpc( $user_id, $method ) {
 		$server = new wp_xmlrpc_server();
-		return (string) wp_json_encode( $server->$method( array( 1, get_userdata( $user_id )->user_login, 'password', $this->chart_id ) ) );
+		return (string) wp_json_encode( $server->$method( array( 1, get_userdata( $user_id )->user_login, 'password', $this->chart_id, array( 'post' ) ) ) );
 	}
 
 	/**
