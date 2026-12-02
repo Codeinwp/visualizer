@@ -169,14 +169,17 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * A manual editor does not have the rows that its user cannot read. Its content does not replace them and
-	 * does not remove the post-type query. The content of a user who can read them is saved.
+	 * A manual editor does not have the rows that its user cannot read. Its content does not replace them, and
+	 * no upload of that user removes the post-type query. The content of a user who can read them is saved.
 	 */
 	public function test_manual_editor_does_not_replace_rows_that_its_user_cannot_read() {
 		wp_set_current_user( $this->author_id );
-		$this->save_text_editor();
-		$this->assertStringContainsString( self::PRIVATE_CELL, get_post_field( 'post_content', $this->chart_id, 'raw' ) );
-		$this->assertSame( array( 'type' => 'post' ), get_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, true ) );
+		foreach ( array( "x,y\nstring,number\nEdited cell,2", '' ) as $chart_data ) {
+			$this->save_text_editor( $chart_data );
+			$this->assertStringContainsString( self::PRIVATE_CELL, get_post_field( 'post_content', $this->chart_id, 'raw' ) );
+			$this->assertSame( array( 'type' => 'post' ), get_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, true ) );
+			$this->assertFalse( Visualizer_Module::can_read_chart_rows( $this->chart_id ) );
+		}
 
 		wp_set_current_user( $this->editor_id );
 		$this->save_text_editor();
@@ -186,9 +189,11 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * Save the text editor of the chart with one edited row, as the current user.
+	 * Save the text editor of the chart, as the current user.
+	 *
+	 * @param string $chart_data The content of the editor.
 	 */
-	private function save_text_editor() {
+	private function save_text_editor( $chart_data = "x,y\nstring,number\nEdited cell,2" ) {
 		$_GET  = array(
 			'nonce' => wp_create_nonce( 'visualizer-upload-data' ),
 			'chart' => $this->chart_id,
@@ -196,7 +201,7 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 		// An earlier upload test can leave its file here, and a file comes before the editor content.
 		$_FILES = array();
 		$_POST = array(
-			'chart_data'  => "x,y\nstring,number\nEdited cell,2",
+			'chart_data'  => $chart_data,
 			'editor-type' => 'text',
 		);
 		ob_start();
