@@ -875,6 +875,10 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				if ( isset( $existing['colors'] ) && is_array( $existing['colors'] ) && ! isset( $post_settings['colors'] ) ) {
 					$post_settings['colors'] = $existing['colors'];
 				}
+				// The sidebar builds the slice fields from the rows, so a user who cannot read the rows posts none.
+				if ( isset( $existing['slices'] ) && ! isset( $post_settings['slices'] ) && ! self::can_read_chart_rows( $this->_chart->ID ) ) {
+					$post_settings['slices'] = $existing['slices'];
+				}
 				$post_settings = $this->sanitizeSettings( $post_settings );
 				update_post_meta( $this->_chart->ID, Visualizer_Plugin::CF_SETTINGS, $post_settings );
 
@@ -1345,6 +1349,14 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 
 		do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'Uploading data for chart %d with POST = %s and GET = %s', $chart_id, print_r( $_POST, true ), print_r( $_GET, true ) ), 'debug', __FILE__, __LINE__ );
 
+		// A new data source removes the post-type query of the chart, and the stored rows stay when it gives no data.
+		// A user who cannot read those rows does not get them in an editor, so that user cannot replace them or the query.
+		if ( $can_die && ! self::can_read_chart_rows( $chart_id ) ) {
+			$render = new Visualizer_Render_Page_Update( array( 'message' => esc_html__( 'You cannot change the data of this chart, because it comes from posts that you cannot read.', 'visualizer' ) ) );
+			$render->render();
+			( defined( 'WP_TESTS_DOMAIN' ) && function_exists( 'tests_add_filter' ) ) ? wp_die() : exit();
+		}
+
 		if ( ! isset( $_POST['vz-import-time'] ) ) {
 			apply_filters( 'visualizer_pro_remove_schedule', $chart_id );
 		}
@@ -1780,7 +1792,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 	 *
 	 * @param string $base64_img Chart image.
 	 * @param int    $chart_id Chart ID.
-	 * @param bool   $save_attachment Save attachment.
+	 * @param bool   $save_attachment Save attachment. A chart whose rows are not public gets no image.
 	 * @return int Attachment ID, or 0 when no attachment was saved.
 	 */
 	public function save_chart_image( $base64_img, $chart_id, $save_attachment = true ) {
@@ -1792,7 +1804,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			wp_delete_attachment( $old_attachment_id, true );
 		}
 
-		if ( ! $save_attachment ) {
+		if ( ! $save_attachment || ! self::has_public_rows( $chart_id ) ) {
 			// The chart has no image now. A chart copied by an older version can still point to the image of its source chart.
 			delete_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE );
 			return 0;

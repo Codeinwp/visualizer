@@ -24,6 +24,12 @@ class Visualizer_Module_Upgrade extends Visualizer_Module {
 			$upgraded = true;
 		}
 
+		// Once after each update: an earlier version keeps such an image, and no version number marks the first one that does not.
+		if ( version_compare( $last_version, Visualizer_Plugin::VERSION, '<' ) ) {
+			self::deleteImagesOfPrivateRows();
+			$upgraded = true;
+		}
+
 		if ( ! $upgraded ) {
 			return;
 		}
@@ -32,6 +38,33 @@ class Visualizer_Module_Upgrade extends Visualizer_Module {
 
 		// this will help in debugging to know which version this was upgraded from.
 		update_option( 'visualizer-upgraded-from', $last_version );
+	}
+
+	/**
+	 * Deletes the images that an earlier version saved for unpublished charts with a post-type query.
+	 *
+	 * @return void
+	 */
+	private static function deleteImagesOfPrivateRows() {
+		$chart_ids = get_posts(
+			array(
+				'post_type'      => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'    => array_values( array_diff( get_post_stati(), array( 'publish' ) ) ),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'meta_query'     => array(
+					array(
+						'key'     => Visualizer_Plugin::CF_FILTER_CONFIG,
+						'compare' => 'EXISTS',
+					),
+					array(
+						'key'     => Visualizer_Plugin::CF_CHART_IMAGE,
+						'compare' => 'EXISTS',
+					),
+				),
+			)
+		);
+		array_map( array( 'Visualizer_Module', 'delete_image_of_private_rows' ), $chart_ids );
 	}
 
 	/**
