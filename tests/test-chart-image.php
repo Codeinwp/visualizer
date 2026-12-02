@@ -137,12 +137,18 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 		$this->assertStringNotContainsString( '<img', $this->render_as_image( $copy_id ) );
 		$this->assertStringContainsString( 'visualizer-action-print', $this->render_as_image( $copy_id ), 'The cached chart data gives the live chart too.' );
 		$this->assertSame( array( 'csv' => '' ), $module->_getImage( get_post( $copy_id ) ) );
+		$this->assertStringContainsString( '<img', $module->_getImage( get_post( $source_id ) )['csv'] );
 
 		// The source chart saves a new image. That deletes the image the copy points to.
-		update_post_meta( $source_id, Visualizer_Plugin::CF_CHART_IMAGE, $module->save_chart_image( self::PNG, $source_id ) );
+		$new_image_id = $module->save_chart_image( self::PNG, $source_id );
+		update_post_meta( $source_id, Visualizer_Plugin::CF_CHART_IMAGE, $new_image_id );
 
 		$this->assertNull( get_post( $image_id ) );
 		$this->assertStringContainsString( 'visualizer-action-print', $this->render_as_image( $copy_id ) );
+		$this->assertStringContainsString( '<img', $this->render_as_image( $source_id ) );
+
+		// WordPress adds a suffix to the file name when a user edits the image. The chart keeps that image.
+		update_attached_file( $new_image_id, str_replace( '.png', '-e1700000000000.png', (string) get_attached_file( $new_image_id ) ) );
 		$this->assertStringContainsString( '<img', $this->render_as_image( $source_id ) );
 	}
 
