@@ -235,7 +235,8 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 			finally { setLoading( false ); }
 		}, 700 );
 		return () => clearTimeout( t );
-	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
+	// `disabled` is a dependency: the end of a lock takes the skip of the loaded CSV, so the first edit uploads.
+	}, [ source, csvText, uploadNonce, disabled ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// File and URL import are manual (button-triggered).
 	async function handleImportFile() {
