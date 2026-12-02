@@ -147,7 +147,7 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 		$this->assertStringContainsString( 'visualizer-action-print', $this->render_as_image( $copy_id ) );
 		$this->assertStringContainsString( '<img', $this->render_as_image( $source_id ) );
 
-		// WordPress adds a suffix to the file name when a user edits the image. The chart keeps that image.
+		// WordPress adds a suffix to the file name for an edited image, a name in use and a scaled image. The chart keeps that image.
 		$saved_file = (string) get_attached_file( $new_image_id );
 		foreach ( array( '-e1700000000000', '-1', '-1-scaled' ) as $suffix ) {
 			update_attached_file( $new_image_id, str_replace( '.png', $suffix . '.png', $saved_file ) );
