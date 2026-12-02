@@ -421,6 +421,7 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	 */
 	public function test_image_is_deleted_when_the_chart_is_unpublished() {
 		$image_id = $this->save_image_of_published_chart();
+		$file     = get_attached_file( $image_id );
 		wp_update_post(
 			array(
 				'ID'          => $this->chart_id,
@@ -429,26 +430,62 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 		);
 
 		$this->assertSame( 404, $this->read_image_as_visitor( $image_id ) );
+		$this->assertFileDoesNotExist( $file );
 		wp_set_current_user( $this->author_id );
 		$this->assertStringNotContainsString( '<img', do_shortcode( '[visualizer id="' . $this->chart_id . '" use_image="yes"]' ) );
 	}
 
 	/**
-	 * The saved image is deleted when an unpublished chart gets a post-type query.
+	 * The saved image is deleted when an unpublished chart has both a post-type query and an image, in each order
+	 * that a restored revision can bring them.
+	 *
+	 * @dataProvider meta_orders
+	 *
+	 * @param bool $query_first Whether the query comes before the image.
 	 */
-	public function test_image_is_deleted_when_an_unpublished_chart_gets_a_post_type_query() {
-		delete_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG );
-		$module   = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Chart::NAME );
-		$image_id = $module->save_chart_image( self::PNG, $this->chart_id );
-		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_IMAGE, $image_id );
+	public function test_image_is_deleted_when_an_unpublished_chart_gets_a_post_type_query( $query_first ) {
+		// An empty query is no query. It is there, so the next write is an update.
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, '' );
+		$image_id = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Chart::NAME )->save_chart_image( self::PNG, $this->chart_id );
 		$this->assertSame( 200, $this->read_image_as_visitor( $image_id ) );
 
-		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
+		if ( $query_first ) {
+			update_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
+			add_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_IMAGE, $image_id );
+		} else {
+			add_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_IMAGE, $image_id );
+			$this->assertSame( 200, $this->read_image_as_visitor( $image_id ) );
+			update_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
+		}
 		$this->assertSame( 404, $this->read_image_as_visitor( $image_id ) );
 	}
 
 	/**
-	 * The upgrade deletes the image that an earlier version saved for an unpublished chart.
+	 * The orders of the query and the image.
+	 *
+	 * @return array<string, array{0: bool}>
+	 */
+	public function meta_orders() {
+		return array(
+			'query first' => array( true ),
+			'image first' => array( false ),
+		);
+	}
+
+	/**
+	 * A query on a revision does not remove the image of its chart.
+	 */
+	public function test_query_of_a_revision_keeps_the_image_of_the_chart() {
+		delete_post_meta( $this->chart_id, Visualizer_Plugin::CF_FILTER_CONFIG );
+		$image_id = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Chart::NAME )->save_chart_image( self::PNG, $this->chart_id );
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_IMAGE, $image_id );
+
+		update_metadata( 'post', $this->create_revision( '2020-01-01 00:00:00', '' ), Visualizer_Plugin::CF_FILTER_CONFIG, array( 'type' => 'post' ) );
+		$this->assertSame( $image_id, Visualizer_Module::get_chart_image_id( $this->chart_id ) );
+	}
+
+	/**
+	 * The upgrade deletes the image that an earlier version saved for an unpublished chart, once for each version.
 	 */
 	public function test_upgrade_deletes_the_image_of_an_unpublished_chart() {
 		global $wpdb;
@@ -458,9 +495,14 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 		clean_post_cache( $this->chart_id );
 		$this->assertSame( 200, $this->read_image_as_visitor( $image_id ) );
 
-		delete_option( 'visualizer-upgraded' );
+		update_option( 'visualizer-upgraded', Visualizer_Plugin::VERSION );
+		Visualizer_Module_Upgrade::upgrade();
+		$this->assertSame( 200, $this->read_image_as_visitor( $image_id ) );
+
+		update_option( 'visualizer-upgraded', '4.0.0' );
 		Visualizer_Module_Upgrade::upgrade();
 		$this->assertSame( 404, $this->read_image_as_visitor( $image_id ) );
+		$this->assertSame( Visualizer_Plugin::VERSION, get_option( 'visualizer-upgraded' ) );
 	}
 
 	/**

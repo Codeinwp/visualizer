@@ -24,7 +24,8 @@ class Visualizer_Module_Upgrade extends Visualizer_Module {
 			$upgraded = true;
 		}
 
-		if ( version_compare( $last_version, '4.0.13', '<' ) ) {
+		// Once after each update: an earlier version keeps such an image, and no version number marks the first one that does not.
+		if ( version_compare( $last_version, Visualizer_Plugin::VERSION, '<' ) ) {
 			self::deleteImagesOfPrivateRows();
 			$upgraded = true;
 		}

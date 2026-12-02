@@ -918,16 +918,17 @@ class Visualizer_Module {
 	 *
 	 * The image shows the rows, and each visitor can read a file in the uploads folder.
 	 *
-	 * @param int $chart_id The chart ID.
+	 * @param int $chart_id The chart ID. A revision has no image of its own.
 	 * @return void
 	 */
 	public static function delete_image_of_private_rows( $chart_id ) {
-		if ( self::has_public_rows( $chart_id ) ) {
+		if ( wp_is_post_revision( $chart_id ) || self::has_public_rows( $chart_id ) ) {
 			return;
 		}
 		$image_id = self::get_chart_image_id( $chart_id );
-		if ( $image_id ) {
-			wp_delete_attachment( $image_id, true );
+		// An image that could not be deleted keeps its meta, so a later call finds it.
+		if ( $image_id && ! wp_delete_attachment( $image_id, true ) ) {
+			return;
 		}
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE );
 	}

@@ -374,13 +374,15 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	/**
 	 * Deletes the saved image of an unpublished chart that gets a post-type query.
 	 *
+	 * A restored revision brings the query and the image in any order.
+	 *
 	 * @param int    $meta_id  The meta ID.
 	 * @param int    $chart_id The post ID.
 	 * @param string $meta_key The meta key.
 	 * @return void
 	 */
 	public function delete_image_after_query_change( $meta_id, $chart_id, $meta_key ) {
-		if ( Visualizer_Plugin::CF_FILTER_CONFIG === $meta_key ) {
+		if ( in_array( $meta_key, array( Visualizer_Plugin::CF_FILTER_CONFIG, Visualizer_Plugin::CF_CHART_IMAGE ), true ) ) {
 			self::delete_image_of_private_rows( $chart_id );
 		}
 	}
