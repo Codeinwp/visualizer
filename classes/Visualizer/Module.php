@@ -955,18 +955,66 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Returns the saved credentials of a JSON chart for a request to the endpoint they were saved for.
+	 *
+	 * A user who does not know the credentials can then not send them to another address, or read them
+	 * back from an address that returns its request headers. A save writes that endpoint beside the
+	 * credentials as `auth_url`, so a later change of the chart endpoint does not move them. Headers of an
+	 * older version have no `auth_url`; their credentials belong to the chart endpoint.
+	 *
+	 * @param int    $chart_id The chart ID.
+	 * @param string $url      The JSON endpoint of the request.
+	 * @return array{username: string, password: string}|string|null The credentials, or null when the chart has none for that endpoint.
+	 */
+	public static function get_saved_json_auth( $chart_id, $url ) {
+		$headers   = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, true );
+		$saved_url = is_array( $headers ) && isset( $headers['auth_url'] ) ? $headers['auth_url'] : get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true );
+		$saved_url = is_string( $saved_url ) ? trim( $saved_url ) : '';
+		if ( ! is_array( $headers ) || empty( $headers['auth'] ) || ! self::is_json_endpoint( $saved_url, $url ) ) {
+			return null;
+		}
+		$auth = $headers['auth'];
+		if ( is_string( $auth ) || ( is_array( $auth ) && isset( $auth['username'], $auth['password'] ) && is_string( $auth['username'] ) && is_string( $auth['password'] ) ) ) {
+			return $auth;
+		}
+		return null;
+	}
+
+	/**
+	 * Tells whether a request address is the saved JSON endpoint of a chart.
+	 *
+	 * The chart editor prints the saved endpoint with esc_url(), which encodes some characters, and the browser
+	 * decodes the HTML entities. The form then sends that address, so it counts as the saved endpoint too.
+	 *
+	 * @param string $saved_url The saved JSON endpoint.
+	 * @param string $url       The address of the request.
+	 * @return bool
+	 */
+	private static function is_json_endpoint( $saved_url, $url ) {
+		$url = trim( $url );
+		return '' !== $saved_url && ( $url === $saved_url || $url === html_entity_decode( esc_url( $saved_url ), ENT_QUOTES ) );
+	}
+
+	/**
 	 * Saves a chart's JSON endpoint, recording the user who changes it as the WooCommerce report user.
 	 *
 	 * A scheduled refresh of the endpoint then uses this user's report access,
-	 * not the access of whoever authorized an earlier endpoint.
+	 * not the access of whoever authorized an earlier endpoint. Saved credentials belong to the endpoint
+	 * they were saved for, so a new endpoint removes them.
 	 *
 	 * @param int    $chart_id The chart ID.
-	 * @param string $url      The JSON endpoint.
+	 * @param string $url      The JSON endpoint, with slashes.
 	 * @return void
 	 */
 	public static function update_json_url( $chart_id, $url ) {
-		if ( get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true ) !== $url ) {
+		$saved_url = trim( (string) get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true ) );
+		if ( $saved_url !== $url ) {
 			update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
+		}
+		$headers = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, true );
+		if ( is_array( $headers ) && isset( $headers['auth'] ) && ! self::is_json_endpoint( $saved_url, wp_unslash( $url ) ) ) {
+			unset( $headers['auth'], $headers['auth_url'] );
+			update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_HEADERS, wp_slash( $headers ) );
 		}
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, $url );
 	}
@@ -992,16 +1040,45 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Returns the name of the file that holds the saved image of a chart.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return string
+	 */
+	protected static function chart_image_filename( $chart_id ) {
+		return 'visualization-' . $chart_id . '.png';
+	}
+
+	/**
+	 * Returns the ID of the image that was saved for a chart.
+	 *
+	 * A chart copied by an older version can point to the image of its source chart, also after that image is deleted.
+	 * The file of an image keeps the name it was saved with. WordPress adds a suffix for a name that is in use, for an
+	 * image that a user edits, and for a large image that it scales or rotates.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return int The attachment ID, or 0 when the chart has no image of its own.
+	 */
+	public static function get_chart_image_id( $chart_id ) {
+		$attachment_id = (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, true );
+		$saved_name    = preg_quote( pathinfo( self::chart_image_filename( $chart_id ), PATHINFO_FILENAME ), '/' );
+		if ( $attachment_id && preg_match( '/^' . $saved_name . '(-(\d+|e\d+|scaled|rotated))*\.png\z/', basename( (string) get_attached_file( $attachment_id ) ) ) ) {
+			return $attachment_id;
+		}
+		return 0;
+	}
+
+	/**
 	 * Get chart image.
 	 *
-	 * @param object $chart Chart data.
-	 * @return string
+	 * @param WP_Post|null $chart The chart post.
+	 * @return array{csv: string} The `csv` value is the image tag of the saved chart image, or an empty string.
 	 */
 	public function _getImage( $chart = null ) {
 		$image = '';
 		if ( $chart ) {
-			$chart_image = get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_IMAGE, true );
-			if ( ! empty( $chart_image ) ) {
+			$chart_image = self::get_chart_image_id( $chart->ID );
+			if ( $chart_image ) {
 				$image = wp_get_attachment_image( $chart_image, 'full' );
 			}
 		}
