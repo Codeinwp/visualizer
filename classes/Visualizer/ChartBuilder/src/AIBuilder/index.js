@@ -219,6 +219,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const busyRef = useRef( false );
 	const openRef = useRef( true );
 	useEffect( () => () => { openRef.current = false; }, [] );
+	// The data source mounts again when the code editor closes, and its uploads stay in one queue.
+	const uploadQueueRef = useRef( Promise.resolve() );
 	// A late answer of the chart load or of Publish must not meet newer code or data.
 	const isLocked = generating || fixing || saving || loading;
 	const canGenerate = !! prompt?.trim() && ! isLocked;
@@ -742,6 +744,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 
 					<DataSource
 						openRef={ openRef }
+						uploadQueueRef={ uploadQueueRef }
 						chartId={ chartId }
 						uploadNonce={ uploadNonce }
 						onDataReady={ handleDataReady }

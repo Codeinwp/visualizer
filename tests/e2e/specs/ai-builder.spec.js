@@ -643,6 +643,26 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
 	} );
 
+	test( 'starts an upload after the upload from before the code editor opened answered', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+
+		await modal.getByRole( 'button', { name: 'Edit code' } ).click();
+		await modal.getByRole( 'button', { name: 'Cancel', exact: true } ).first().click();
+		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2\nz,3' );
+		// The editor waits 700 ms before it uploads an edit.
+		await page.waitForTimeout( 1500 );
+		expect( uploads.length ).toBe( 1 );
+
+		await uploads[ 0 ].continue();
+		await expect.poll( () => uploads.length ).toBe( 2 );
+		await uploads[ 1 ].continue();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
+	} );
+
 	test( 'does not upload the data of a generation after the builder closes', async ( { admin, page } ) => {
 		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2' } );
