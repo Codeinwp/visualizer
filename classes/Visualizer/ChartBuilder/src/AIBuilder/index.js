@@ -673,7 +673,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					display="flex" flexDirection="column" gap="5"
 					borderRight="1px solid" borderColor={ C.border }
 				>
-					{ editOpen ? (
+					{ editOpen && (
 						<>
 							<Flex align="center" justify="space-between">
 								<Text fontSize="13px" fontWeight="600" color={ C.dark } lineHeight="1">
@@ -732,8 +732,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 								</PillBtn>
 							</Flex>
 						</>
-					) : (
-						<>
+					) }
+					{ /* The steps stay mounted behind the code editor, so the data source keeps its rows. */ }
+					<Box display={ editOpen ? 'none' : 'contents' }>
 							{ /* Step 1: Data source */ }
 							<Flex align="center" gap="2.5">
 								<StepBadge num="1" active={ true } />
@@ -908,8 +909,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 									</Box>
 								) }
 							</Box>
-						</>
-					) }
+					</Box>
 				</Box>
 
 				{ /* ── Right: rebuilt preview panel ─────────────────────────────── */ }

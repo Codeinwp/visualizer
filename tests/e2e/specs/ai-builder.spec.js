@@ -806,6 +806,17 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( modal.locator( 'textarea' ).first() ).toHaveValue( IMPORTED_CSV );
 	} );
 
+	test( 'keeps the rows of the data editor when the code editor closes', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		const csv = modal.locator( 'textarea' ).first();
+		await csv.fill( IMPORTED_CSV );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+
+		await modal.getByRole( 'button', { name: 'Edit code' } ).click();
+		await modal.getByRole( 'button', { name: 'Cancel', exact: true } ).first().click();
+		await expect( csv ).toHaveValue( IMPORTED_CSV );
+	} );
+
 	test( 'does not upload the data of a generation after the builder closes', async ( { admin, page } ) => {
 		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2' } );

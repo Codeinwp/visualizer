@@ -195,7 +195,8 @@ class Visualizer_Module_AIBuilder extends Visualizer_Module {
 		$this->_verify_chart_access( $chart_id );
 
 		$series   = get_post_meta( $chart_id, Visualizer_Plugin::CF_SERIES, true );
-		$data     = Visualizer_Module::get_chart_data( $chart, '', false, false );
+		// The source filter returns the rows of each stored source; the content of a remote file holds more than its rows.
+		$data     = Visualizer_Module::get_chart_data( $chart, '', true, false );
 		$code     = get_post_meta( $chart_id, self::CF_D3_CODE, true );
 		$settings = get_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, true );
 		$title    = ( is_array( $settings ) && ! empty( $settings['backend-title'] ) )

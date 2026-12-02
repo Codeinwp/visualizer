@@ -1353,6 +1353,35 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * The AI builder gets the rows of a chart whose stored content holds more than its rows.
+	 */
+	public function test_ai_builder_fetch_returns_rows_of_remote_file() {
+		wp_set_current_user( $this->admin_user_id );
+		$chart_id = $this->factory->post->create(
+			array(
+				'post_type'    => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_author'  => $this->admin_user_id,
+				'post_content' => wp_slash( serialize( array( 'source' => 'https://example.com/data.csv', 'data' => array( array( 'x', 1 ) ) ) ) ),
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, 'Visualizer_Source_Csv_Remote' );
+		$_POST = array(
+			'nonce'    => wp_create_nonce( 'visualizer-ai-builder' ),
+			'chart_id' => $chart_id,
+		);
+
+		try {
+			$this->_handleAjax( 'visualizer-ai-fetch' );
+		} catch ( WPAjaxDieContinueException $e ) {
+			// Expected after the JSON response.
+		}
+
+		$response = json_decode( $this->_last_response );
+		$this->assertTrue( $response->success, $this->_last_response );
+		$this->assertSame( array( array( 'x', 1 ) ), $response->data->data );
+	}
+
+	/**
 	 * The JSON import preview prints endpoint keys as text.
 	 */
 	public function test_json_preview_escapes_endpoint_keys() {
