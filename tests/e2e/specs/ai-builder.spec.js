@@ -91,6 +91,25 @@ async function holdCodeChecks( page ) {
 }
 
 /**
+ * Hold the builder requests of one AJAX action, until the test releases them.
+ *
+ * @param {import('@playwright/test').Page} page   Page.
+ * @param {string}                          action AJAX action.
+ * @return {Promise<Array<import('@playwright/test').Route>>} The held requests, in the order they started.
+ */
+async function holdAjax( page, action ) {
+	const held = [];
+	await page.route( '**/admin-ajax.php', async ( route ) => {
+		if ( ( route.request().postData() || '' ).includes( action ) ) {
+			held.push( route );
+		} else {
+			await route.fallback();
+		}
+	} );
+	return held;
+}
+
+/**
  * Answer the AI generation requests of the builder with finished jobs.
  *
  * @param {import('@playwright/test').Page} page    Page.
@@ -205,6 +224,33 @@ async function repairWithPendingData( admin, page, savedCode, repairCode ) {
 	return { modal, preview: modal.frameLocator( 'iframe[sandbox="allow-scripts"]' ), checks };
 }
 
+/**
+ * Open a chart whose code fails with more than one row, and start a generation while an upload of two rows runs.
+ * The upload finishes during the generation, so the saved code fails the check of the two rows. Then the
+ * generation returns its output.
+ *
+ * @param {import('@wordpress/e2e-test-utils-playwright').Admin} admin  Admin utilities.
+ * @param {import('@playwright/test').Page}                      page   Page.
+ * @param {Object}                                               output Job output of the generation.
+ * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator, uploads: Array<import('@playwright/test').Route>}>} The builder modal, its preview frame and the held uploads.
+ */
+async function generateDuringUpload( admin, page, output ) {
+	const { modal, preview } = await openSavedChart( admin, page, TOO_MANY_ROWS_CODE );
+	await mockGeneration( page, output );
+	const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+	const jobs = await holdAjax( page, 'visualizer-ai-status' );
+
+	await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
+	await expect.poll( () => uploads.length ).toBe( 1 );
+	await regenerate( modal );
+	await expect.poll( () => jobs.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 1 );
+
+	await uploads[ 0 ].continue();
+	await expect( modal ).toContainText( 'These data changes do not match the current chart' );
+	await jobs[ 0 ].fallback();
+	return { modal, preview, uploads };
+}
+
 test.describe( 'AI Chart Builder preview', () => {
 	test( 'runs saved chart code in the sandbox, not in the admin page', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
@@ -275,14 +321,7 @@ test.describe( 'AI Chart Builder preview', () => {
 		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 
 		// Hold the upload of the new data, and the code checks.
-		const uploads = [];
-		await page.route( '**/admin-ajax.php', async ( route ) => {
-			if ( ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
-				uploads.push( route );
-				return;
-			}
-			await route.continue();
-		} );
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
 		const checks = await holdCodeChecks( page );
 
 		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
@@ -400,10 +439,30 @@ test.describe( 'AI Chart Builder preview', () => {
 	test( 'shows data whose check failed before the repair finished with the repaired code', async ( { admin, page } ) => {
 		// The saved code fails with each data, so the check of the two rows fails while the repair runs.
 		const { modal, preview, checks } = await repairWithPendingData( admin, page, 'throw new Error( "boom" );', ROW_COUNT_CODE );
+		const repairs = await holdAjax( page, 'visualizer-ai-status' );
 		await checks[ 0 ].continue();
+		await expect( modal ).toContainText( 'These data changes do not match the current chart' );
+		await expect.poll( () => repairs.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 1 );
+		await repairs[ 0 ].fallback();
 
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2', { timeout: REPAIR_TIMEOUT_MS } );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
+	} );
+
+	test( 'shows data that arrived during a generation with the generated chart', async ( { admin, page } ) => {
+		const { modal, preview } = await generateDuringUpload( admin, page, { code: ROW_COUNT_CODE } );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
+	} );
+
+	test( 'shows data that arrived during a generation when the generated data cannot be read', async ( { admin, page } ) => {
+		const { modal, preview, uploads } = await generateDuringUpload( admin, page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nz,9' } );
+		await expect.poll( () => uploads.length ).toBe( 2 );
+		await uploads[ 1 ].fulfill( { json: { success: false, data: { message: 'offline' } } } );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( modal ).toContainText( 'the extracted data could not be parsed' );
 	} );
 
 	test( 'shows data with other column headers that a generated chart brings', async ( { admin, page } ) => {
