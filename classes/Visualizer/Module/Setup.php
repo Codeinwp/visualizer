@@ -326,7 +326,11 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	 */
 	public function remove_unreadable_rows_from_revision_diff( $fields, $compare_from, $compare_to ) {
 		$parent_id = wp_is_post_revision( $compare_to );
-		if ( Visualizer_Plugin::CPT_VISUALIZER !== get_post_type( $parent_id ? $parent_id : $compare_to ) || self::can_read_chart_rows( $compare_to->ID ) ) {
+		if ( Visualizer_Plugin::CPT_VISUALIZER !== get_post_type( $parent_id ? $parent_id : $compare_to ) ) {
+			return $fields;
+		}
+		// The older revision can hold rows of a post-type query that the newer one no longer has.
+		if ( self::can_read_chart_rows( $compare_to->ID ) && ( ! $compare_from instanceof WP_Post || self::can_read_chart_rows( $compare_from->ID ) ) ) {
 			return $fields;
 		}
 		return array_values( wp_list_filter( $fields, array( 'id' => 'post_content' ), 'NOT' ) );
