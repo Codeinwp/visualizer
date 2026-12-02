@@ -444,7 +444,7 @@ class Visualizer_Source_Json extends Visualizer_Source {
 	private function connect( $url ) {
 		$args = array( 'method' => 'GET' );
 		if ( ! empty( $this->_headers ) ) {
-			$args = array( 'method' => strtoupper( $this->_headers['method'] ) );
+			$args = array( 'method' => isset( $this->_headers['method'] ) ? strtoupper( $this->_headers['method'] ) : 'GET' );
 			// A next-page address comes from the response. The credentials go to the origin of the endpoint only.
 			$headers = Visualizer_Remote_Fetch::same_origin( $this->_url, $url ) ? $this->_headers : array();
 			if ( array_key_exists( 'auth', $headers ) ) {

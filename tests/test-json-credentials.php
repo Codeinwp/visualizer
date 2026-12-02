@@ -147,17 +147,18 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 	/**
 	 * Ask for the roots of an endpoint from the chart editor.
 	 *
-	 * @param int    $chart_id The chart ID.
-	 * @param string $url      The endpoint.
+	 * @param int         $chart_id The chart ID.
+	 * @param string      $url      The endpoint.
+	 * @param string|null $method   The request method; null for a request that names none.
 	 */
-	private function fetch_roots( $chart_id, $url ) {
+	private function fetch_roots( $chart_id, $url, $method = 'GET' ) {
 		$_POST    = array(
 			'security' => wp_create_nonce( Visualizer_Plugin::ACTION_JSON_GET_ROOTS . Visualizer_Plugin::VERSION ),
 			'params'   => http_build_query(
 				array(
 					'chart'    => $chart_id,
 					'url'      => $url,
-					'method'   => 'GET',
+					'method'   => $method,
 					'username' => '',
 					'password' => '',
 					'auth'     => '',
@@ -268,6 +269,11 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 		$basic    = 'Basic ' . base64_encode( self::SAVED_AUTH['username'] . ':' . self::SAVED_AUTH['password'] );
 
 		$this->fetch_roots( $chart_id, 'https://example.com/api' );
+		$this->assertSame( array( $basic ), $this->sent_authorization );
+
+		// A request that names no method is a GET request.
+		$this->sent_authorization = array();
+		$this->fetch_roots( $chart_id, 'https://example.com/api', null );
 		$this->assertSame( array( $basic ), $this->sent_authorization );
 
 		// Another address of the same host can return its request headers.
