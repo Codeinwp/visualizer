@@ -103,7 +103,7 @@ const SOURCES = [
 const SAMPLE_CSV      = `Task,Hours per Day\nstring,number\nWork,11\nEat,2\nCommute,2\nWatch TV,2\nSleep,7`;
 const PLACEHOLDER_CSV = `Month,Revenue,Costs\nstring,number,number\nJan,45000,32000\nFeb,52000,38000`;
 
-export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoaded, initialCsvText = '', openRef, disabled: builderLocked = false, dataWarning = null, onClearWarning = null } ) {
+export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoaded, initialCsvText = '', openRef, owedEditRef, disabled: builderLocked = false, dataWarning = null, onClearWarning = null } ) {
 	const isPro = !! window?.vizAIBuilder?.isPro;
 	const [ source,  setSource  ] = useState( 'manual' );
 	const [ loading, setLoading ] = useState( false );
@@ -211,6 +211,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	useEffect( () => {
 		if ( ! initialCsvText ) return;
 		lastCsvRef.current = initialCsvText.trim();
+		owedEditRef.current = null;
 		setCsvText( initialCsvText );
 	}, [ initialCsvText ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -219,6 +220,10 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		if ( ( source !== 'manual' && source !== 'sheet' ) || ! csvText.trim() || ! chartId || ! uploadNonce ) return;
 		if ( disabled ) return;
 		const trimmed = csvText.trim();
+		// Text that the server will not hold is an edit from the moment it changes, also when its upload fails.
+		// The sample of a builder without rows is not an edit.
+		const untouched = lastCsvRef.current === trimmed || ( ! dataLoaded && trimmed === SAMPLE_CSV );
+		owedEditRef.current = untouched ? null : trimmed;
 		if ( lastCsvRef.current === trimmed ) return;
 		const parsed = parseCsv( trimmed );
 		if ( ! parsed ) {
@@ -231,7 +236,10 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 				// The server does not hold this text, so the editor can upload it again.
 				if ( lastCsvRef.current === trimmed ) lastCsvRef.current = null;
 				throw e;
-			} ), ( r ) => onDataReady( r.series, r.data ) );
+			} ), ( r ) => {
+				if ( owedEditRef.current === trimmed ) owedEditRef.current = null;
+				onDataReady( r.series, r.data );
+			} );
 		}, 700 );
 		return () => clearTimeout( t );
 	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
@@ -260,6 +268,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		const csv = buildCsv( r.series, r.data );
 		if ( csv ) {
 			lastCsvRef.current = csv.trim();
+			owedEditRef.current = null;
 			setCsvText( csv );
 		}
 		setSource( 'manual' );

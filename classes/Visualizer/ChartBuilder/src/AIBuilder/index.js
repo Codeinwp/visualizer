@@ -217,6 +217,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const codeRef = useRef( null );
 	const latestDataRef = useRef( null );
 	const busyRef = useRef( false );
+	// The text of a data edit that no upload has brought to the builder yet, or null. The data source sets it.
+	const owedEditRef = useRef( null );
 	const openRef = useRef( true );
 	useEffect( () => () => { openRef.current = false; }, [] );
 	// A late answer of the chart load or of Publish must not meet newer code or data.
@@ -427,8 +429,10 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		setDataIncompatible( null );
 		fixAttemptedRef.current = false;
 		// The rows the job gets. An edit that lands later is newer than the data the job returns.
-		// A builder without rows has no edit to keep: its first rows are the sample data.
+		// A builder without rows cannot compare them: its first rows can be the sample data.
 		const sentData = dataLoaded && JSON.stringify( [ series, data ] );
+		// The job does not get an edit that is still on its way to the server.
+		const owedAtClick = owedEditRef.current;
 		try {
 			// 1. Convert reference image to base64 if provided.
 			let refImageBase64 = null;
@@ -476,7 +480,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 							const parsed = await queueWrite( () => {
 								if ( ! openRef.current ) return null;
 								const latest = latestDataRef.current;
-								edited = !! sentData && !! latest && JSON.stringify( [ latest.series, latest.data ] ) !== sentData;
+								edited = !! owedAtClick || !! owedEditRef.current || ( !! sentData && !! latest && JSON.stringify( [ latest.series, latest.data ] ) !== sentData );
 								return edited ? null : uploadCsvString( chartId, uploadNonce, trimmedCsv );
 							} );
 							// The builder closed during the wait.
@@ -754,6 +758,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 
 					<DataSource
 						openRef={ openRef }
+						owedEditRef={ owedEditRef }
 						chartId={ chartId }
 						uploadNonce={ uploadNonce }
 						onDataReady={ handleDataReady }

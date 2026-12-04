@@ -714,6 +714,44 @@ test.describe( 'AI Chart Builder preview', () => {
 		expect( uploads.length ).toBe( 1 );
 	} );
 
+	test( 'keeps an edit whose upload fails during a generation', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await mockGeneration( page, { code: GENERATED_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+		const csv = modal.locator( 'textarea' ).first();
+
+		await csv.fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+		await regenerate( modal );
+		await uploads[ 0 ].fulfill( { json: { success: false, data: { message: 'offline' } } } );
+
+		await expect( preview.locator( '.generated' ) ).toHaveCount( 1, { timeout: REPAIR_TIMEOUT_MS } );
+		await expect( csv ).toHaveValue( 'a,b\nstring,number\nx,1\ny,2' );
+		expect( uploads.length ).toBe( 1 );
+	} );
+
+	test( 'keeps the first edit of a new chart that the generation did not get', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		await mockGeneration( page, { code: GENERATED_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+		await page.locator( '.add-new-chart' ).first().click();
+		await page.locator( '.viz-chooser-option--ai' ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+
+		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await regenerate( modal );
+		await uploads[ 0 ].continue();
+		await expect.poll( () => uploads.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 2 );
+		await uploads[ 1 ].continue();
+
+		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
+		await expect( preview.locator( '.generated' ) ).toHaveCount( 1, { timeout: REPAIR_TIMEOUT_MS } );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		expect( uploads.length ).toBe( 2 );
+	} );
+
 	test( 'uploads the data of a generation that started before the sample data loaded', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
 		await waitForLibraryToLoad( page );
