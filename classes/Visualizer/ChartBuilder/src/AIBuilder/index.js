@@ -426,6 +426,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		setRenderError( null );
 		setDataIncompatible( null );
 		fixAttemptedRef.current = false;
+		// The rows the job gets. An edit that lands later is newer than the data the job returns.
+		// A builder without rows has no edit to keep: its first rows are the sample data.
+		const sentData = dataLoaded && JSON.stringify( [ series, data ] );
 		try {
 			// 1. Convert reference image to base64 if provided.
 			let refImageBase64 = null;
@@ -439,9 +442,6 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 				} );
 				refImageMime = refImage.type || 'image/jpeg';
 			}
-
-			// The rows the job gets. An edit that lands later is newer than the data the job returns.
-			const sentData = JSON.stringify( latestDataRef.current );
 
 			// 2. Kick off the async generation job.
 			// Pass the existing code when refining so the agent knows the current chart state.
@@ -475,7 +475,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 							let edited = false;
 							const parsed = await queueWrite( () => {
 								if ( ! openRef.current ) return null;
-								edited = JSON.stringify( latestDataRef.current ) !== sentData;
+								const latest = latestDataRef.current;
+								edited = !! sentData && !! latest && JSON.stringify( [ latest.series, latest.data ] ) !== sentData;
 								return edited ? null : uploadCsvString( chartId, uploadNonce, trimmedCsv );
 							} );
 							// The builder closed during the wait.

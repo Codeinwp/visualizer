@@ -148,6 +148,8 @@ async function regenerate( modal ) {
 
 // Chart code that writes the number of data rows, so a test can see which data the preview used.
 const ROW_COUNT_CODE = 'd3.select( container ).append( "p" ).attr( "class", "rows" ).text( "rows: " + data.length );';
+// Chart code of a generation: it writes the row count and a mark, so a test can tell it from the saved code.
+const GENERATED_CODE = ROW_COUNT_CODE + ' d3.select( container ).append( "p" ).attr( "class", "generated" );';
 // The answer of the server to an import of two rows, and the CSV the editor shows for it.
 const IMPORTED = { success: true, data: { series: [ { label: 'a', type: 'string' }, { label: 'b', type: 'number' } ], data: [ [ 'x', 1 ], [ 'y', 2 ] ] } };
 const IMPORTED_CSV = 'a,b\nstring,number\nx,1\ny,2';
@@ -532,8 +534,7 @@ test.describe( 'AI Chart Builder preview', () => {
 	} );
 
 	test( 'keeps data whose check passed during a generation', async ( { admin, page } ) => {
-		const generatedCode = ROW_COUNT_CODE + ' d3.select( container ).append( "p" ).attr( "class", "generated" );';
-		const { preview } = await generateDuringUpload( admin, page, { code: generatedCode }, ROW_COUNT_CODE );
+		const { preview } = await generateDuringUpload( admin, page, { code: GENERATED_CODE }, ROW_COUNT_CODE );
 
 		await expect( preview.locator( '.generated' ) ).toHaveCount( 1, { timeout: REPAIR_TIMEOUT_MS } );
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
@@ -691,7 +692,7 @@ test.describe( 'AI Chart Builder preview', () => {
 
 	test( 'keeps an edit that the generation did not get', async ( { admin, page } ) => {
 		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
-		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
+		await mockGeneration( page, { code: GENERATED_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
 		const jobs = await holdAjax( page, 'visualizer-ai-status' );
 		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
 
@@ -707,10 +708,27 @@ test.describe( 'AI Chart Builder preview', () => {
 		expect( uploads.length ).toBe( 1 );
 
 		await uploads[ 0 ].continue();
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2', { timeout: REPAIR_TIMEOUT_MS } );
+		await expect( preview.locator( '.generated' ) ).toHaveCount( 1, { timeout: REPAIR_TIMEOUT_MS } );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 		// The data of the job is older than the edit, so the builder does not upload it.
-		await page.waitForTimeout( 1000 );
 		expect( uploads.length ).toBe( 1 );
+	} );
+
+	test( 'uploads the data of a generation that started before the sample data loaded', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+		await page.locator( '.add-new-chart' ).first().click();
+		await page.locator( '.viz-chooser-option--ai' ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+
+		await regenerate( modal );
+		await uploads[ 0 ].continue();
+		await expect.poll( () => uploads.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 2 );
+		await uploads[ 1 ].continue();
+		await expect( modal.frameLocator( 'iframe[sandbox="allow-scripts"]' ).locator( '.rows' ) ).toHaveText( 'rows: 3', { timeout: REPAIR_TIMEOUT_MS } );
 	} );
 
 	test( 'uploads text restored while the upload of an edit is pending', async ( { admin, page } ) => {
@@ -856,8 +874,7 @@ test.describe( 'AI Chart Builder preview', () => {
 		await csv.fill( twoRows );
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 
-		const generatedCode = ROW_COUNT_CODE + ' d3.select( container ).append( "p" ).attr( "class", "generated" );';
-		await mockGeneration( page, { code: generatedCode, data_csv: twoRows } );
+		await mockGeneration( page, { code: GENERATED_CODE, data_csv: twoRows } );
 		await regenerate( modal );
 		await expect( preview.locator( '.generated' ) ).toHaveCount( 1, { timeout: REPAIR_TIMEOUT_MS } );
 		await expect( csv ).toBeEnabled();
