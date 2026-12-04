@@ -732,6 +732,19 @@ test.describe( 'AI Chart Builder preview', () => {
 		expect( uploads.length ).toBe( 1 );
 	} );
 
+	test( 'uploads the data of a generation after the user removed an edit', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
+		const csv = modal.locator( 'textarea' ).first();
+
+		// The empty text follows before the upload of the edit starts.
+		await csv.fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await csv.fill( '' );
+		await regenerate( modal );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3', { timeout: REPAIR_TIMEOUT_MS } );
+	} );
+
 	test( 'keeps the first edit of a new chart that the generation did not get', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
 		await waitForLibraryToLoad( page );

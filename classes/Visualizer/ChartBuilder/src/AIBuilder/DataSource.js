@@ -218,15 +218,19 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		setCsvText( initialCsvText );
 	}, [ initialCsvText ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
+	// Text that differs from the rows of the builder is an edit from the moment it changes, until its upload
+	// answers with the rows. Empty text and the sample of a builder without rows are not edits.
+	useEffect( () => {
+		const trimmed = csvText.trim();
+		const untouched = ! trimmed || appliedCsvRef.current === trimmed || ( ! dataLoaded && trimmed === SAMPLE_CSV );
+		owedEditRef.current = untouched ? null : trimmed;
+	}, [ csvText ] ); // eslint-disable-line react-hooks/exhaustive-deps
+
 	// Manual CSV: debounce 700 ms — uploads whenever the full CSV text changes.
 	useEffect( () => {
 		if ( ( source !== 'manual' && source !== 'sheet' ) || ! csvText.trim() || ! chartId || ! uploadNonce ) return;
 		if ( disabled ) return;
 		const trimmed = csvText.trim();
-		// Text that differs from the rows of the builder is an edit from the moment it changes, until its upload
-		// answers with the rows. The sample of a builder without rows is not an edit.
-		const untouched = appliedCsvRef.current === trimmed || ( ! dataLoaded && trimmed === SAMPLE_CSV );
-		owedEditRef.current = untouched ? null : trimmed;
 		if ( lastCsvRef.current === trimmed ) return;
 		const parsed = parseCsv( trimmed );
 		if ( ! parsed ) {
