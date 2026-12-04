@@ -129,6 +129,8 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	const [ fileUrl, setFileUrl ] = useState( '' );
 	// The CSV that the server holds after the uploads in the queue.
 	const lastCsvRef = useRef( null );
+	// The CSV of the rows that the builder has.
+	const appliedCsvRef = useRef( null );
 
 	function parseCsv( text ) {
 		const lines = text.split( /\r?\n/ ).map( ( l ) => l.trim() ).filter( Boolean );
@@ -211,6 +213,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	useEffect( () => {
 		if ( ! initialCsvText ) return;
 		lastCsvRef.current = initialCsvText.trim();
+		appliedCsvRef.current = initialCsvText.trim();
 		owedEditRef.current = null;
 		setCsvText( initialCsvText );
 	}, [ initialCsvText ] ); // eslint-disable-line react-hooks/exhaustive-deps
@@ -220,9 +223,9 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		if ( ( source !== 'manual' && source !== 'sheet' ) || ! csvText.trim() || ! chartId || ! uploadNonce ) return;
 		if ( disabled ) return;
 		const trimmed = csvText.trim();
-		// Text that the server will not hold is an edit from the moment it changes, also when its upload fails.
-		// The sample of a builder without rows is not an edit.
-		const untouched = lastCsvRef.current === trimmed || ( ! dataLoaded && trimmed === SAMPLE_CSV );
+		// Text that differs from the rows of the builder is an edit from the moment it changes, until its upload
+		// answers with the rows. The sample of a builder without rows is not an edit.
+		const untouched = appliedCsvRef.current === trimmed || ( ! dataLoaded && trimmed === SAMPLE_CSV );
 		owedEditRef.current = untouched ? null : trimmed;
 		if ( lastCsvRef.current === trimmed ) return;
 		const parsed = parseCsv( trimmed );
@@ -237,6 +240,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 				if ( lastCsvRef.current === trimmed ) lastCsvRef.current = null;
 				throw e;
 			} ), ( r ) => {
+				appliedCsvRef.current = trimmed;
 				if ( owedEditRef.current === trimmed ) owedEditRef.current = null;
 				onDataReady( r.series, r.data );
 			} );
@@ -268,6 +272,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		const csv = buildCsv( r.series, r.data );
 		if ( csv ) {
 			lastCsvRef.current = csv.trim();
+			appliedCsvRef.current = csv.trim();
 			owedEditRef.current = null;
 			setCsvText( csv );
 		}

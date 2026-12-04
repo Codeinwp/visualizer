@@ -722,11 +722,13 @@ test.describe( 'AI Chart Builder preview', () => {
 
 		await csv.fill( 'a,b\nstring,number\nx,1\ny,2' );
 		await expect.poll( () => uploads.length ).toBe( 1 );
+		// A line break changes the text and not the CSV that the upload carries.
+		await csv.fill( 'a,b\nstring,number\nx,1\ny,2\n' );
 		await regenerate( modal );
 		await uploads[ 0 ].fulfill( { json: { success: false, data: { message: 'offline' } } } );
 
 		await expect( preview.locator( '.generated' ) ).toHaveCount( 1, { timeout: REPAIR_TIMEOUT_MS } );
-		await expect( csv ).toHaveValue( 'a,b\nstring,number\nx,1\ny,2' );
+		await expect( csv ).toHaveValue( 'a,b\nstring,number\nx,1\ny,2\n' );
 		expect( uploads.length ).toBe( 1 );
 	} );
 
