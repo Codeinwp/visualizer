@@ -767,6 +767,27 @@ test.describe( 'AI Chart Builder preview', () => {
 		expect( uploads.length ).toBe( 2 );
 	} );
 
+	test( 'keeps text restored while the upload of an edit waits', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await mockGeneration( page, { code: GENERATED_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+		const csv = modal.locator( 'textarea' ).first();
+		const saved = await csv.inputValue();
+
+		await csv.fill( 'a,b\nstring,number\nx,1\ny,2' );
+		await expect.poll( () => uploads.length ).toBe( 1 );
+		// The editor has the text of the rows of the builder again, and two uploads still wait.
+		await csv.fill( saved );
+		await regenerate( modal );
+		await uploads[ 0 ].continue();
+		await expect.poll( () => uploads.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 2 );
+		await uploads[ 1 ].continue();
+
+		await expect( preview.locator( '.generated' ) ).toHaveCount( 1, { timeout: REPAIR_TIMEOUT_MS } );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 1' );
+		expect( uploads.length ).toBe( 2 );
+	} );
+
 	test( 'keeps an import on a new chart that the generation did not get', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
 		await waitForLibraryToLoad( page );

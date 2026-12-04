@@ -103,7 +103,7 @@ const SOURCES = [
 const SAMPLE_CSV      = `Task,Hours per Day\nstring,number\nWork,11\nEat,2\nCommute,2\nWatch TV,2\nSleep,7`;
 const PLACEHOLDER_CSV = `Month,Revenue,Costs\nstring,number,number\nJan,45000,32000\nFeb,52000,38000`;
 
-export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoaded, initialCsvText = '', openRef, owedEditRef, disabled: builderLocked = false, dataWarning = null, onClearWarning = null } ) {
+export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoaded, initialCsvText = '', openRef, hasOwedDataRef, disabled: builderLocked = false, dataWarning = null, onClearWarning = null } ) {
 	const isPro = !! window?.vizAIBuilder?.isPro;
 	const [ source,  setSource  ] = useState( 'manual' );
 	const [ loading, setLoading ] = useState( false );
@@ -129,8 +129,12 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	const [ fileUrl, setFileUrl ] = useState( '' );
 	// The CSV that the server holds after the uploads in the queue.
 	const lastCsvRef = useRef( null );
-	// The CSV of the rows that the builder has.
+	// The CSV of the rows that the builder has, or null before the data source brought any.
 	const appliedCsvRef = useRef( null );
+	// The uploads of user data that wait or run.
+	const pendingUploadsRef = useRef( 0 );
+	// The sample of a data source that brought no rows yet is not data of the user.
+	const isSample = ( text ) => appliedCsvRef.current === null && text === SAMPLE_CSV;
 
 	function parseCsv( text ) {
 		const lines = text.split( /\r?\n/ ).map( ( l ) => l.trim() ).filter( Boolean );
@@ -214,17 +218,18 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		if ( ! initialCsvText ) return;
 		lastCsvRef.current = initialCsvText.trim();
 		appliedCsvRef.current = initialCsvText.trim();
-		owedEditRef.current = null;
 		setCsvText( initialCsvText );
 	}, [ initialCsvText ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
-	// Text that differs from the rows of the builder is an edit from the moment it changes, until its upload
-	// answers with the rows. Empty text and the sample of a builder without rows are not edits.
+	// Tells the builder whether the user started a data change that its rows do not have yet: an upload of an
+	// edit or of an import that waits or runs, or editor text that differs from the rows, also after its upload
+	// failed. Empty text and the sample are not data changes.
 	useEffect( () => {
-		const trimmed = csvText.trim();
-		const untouched = ! trimmed || appliedCsvRef.current === trimmed || ( ! dataLoaded && trimmed === SAMPLE_CSV );
-		owedEditRef.current = untouched ? null : trimmed;
-	}, [ csvText ] ); // eslint-disable-line react-hooks/exhaustive-deps
+		hasOwedDataRef.current = () => {
+			const trimmed = csvText.trim();
+			return pendingUploadsRef.current > 0 || ( !! trimmed && ! isSample( trimmed ) && appliedCsvRef.current !== trimmed );
+		};
+	} );
 
 	// Manual CSV: debounce 700 ms — uploads whenever the full CSV text changes.
 	useEffect( () => {
@@ -238,6 +243,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 			return;
 		}
 		const t = setTimeout( () => {
+			const userData = ! isSample( trimmed );
 			lastCsvRef.current = trimmed;
 			runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ).catch( ( e ) => {
 				// The server does not hold this text, so the editor can upload it again.
@@ -245,26 +251,27 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 				throw e;
 			} ), ( r ) => {
 				appliedCsvRef.current = trimmed;
-				if ( owedEditRef.current === trimmed ) owedEditRef.current = null;
 				onDataReady( r.series, r.data );
-			} );
+			}, userData );
 		}, 700 );
 		return () => clearTimeout( t );
 	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// Runs the uploads one after another. Requests that overlap can reach the server and answer in any order,
 	// and both the server and the preview keep the rows of the last one.
-	function runUpload( request, apply ) {
+	function runUpload( request, apply, userData = true ) {
 		const seq = ++uploadSeqRef.current;
 		setLoading( true ); setError( null );
+		if ( userData ) pendingUploadsRef.current++;
 		return queueWrite( async () => {
-			// A closed builder starts no upload: it would replace newer rows of the chart.
-			if ( ! openRef.current ) return;
 			try {
+				// A closed builder starts no upload: it would replace newer rows of the chart.
+				if ( ! openRef.current ) return;
 				apply( await request() );
 			} catch ( e ) {
 				setError( e.message );
 			} finally {
+				if ( userData ) pendingUploadsRef.current--;
 				if ( seq === uploadSeqRef.current ) setLoading( false );
 			}
 		} );
@@ -274,7 +281,6 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	function applyImport( r ) {
 		onDataReady( r.series, r.data );
 		const csv = buildCsv( r.series, r.data );
-		owedEditRef.current = null;
 		if ( csv ) {
 			lastCsvRef.current = csv.trim();
 			appliedCsvRef.current = csv.trim();
@@ -285,10 +291,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 
 	async function runImport( request ) {
 		setImporting( true );
-		// An import is a data change from its start. An edit that the builder owes stays marked when the import fails.
-		owedEditRef.current = owedEditRef.current || true;
 		await runUpload( request, applyImport );
-		if ( owedEditRef.current === true ) owedEditRef.current = null;
 		setImporting( false );
 	}
 

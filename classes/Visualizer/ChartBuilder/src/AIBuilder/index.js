@@ -217,9 +217,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const codeRef = useRef( null );
 	const latestDataRef = useRef( null );
 	const busyRef = useRef( false );
-	// A data change of the user that the builder does not have yet: the text of an edit, true for an import,
-	// or null. The data source sets it.
-	const owedEditRef = useRef( null );
+	// Whether the user started a data change that the builder does not have yet. The data source sets it.
+	const hasOwedDataRef = useRef( () => false );
 	const openRef = useRef( true );
 	useEffect( () => () => { openRef.current = false; }, [] );
 	// A late answer of the chart load or of Publish must not meet newer code or data.
@@ -430,7 +429,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		setDataIncompatible( null );
 		fixAttemptedRef.current = false;
 		// The job does not get a data change that is still on its way to the builder, so its data is older.
-		const owedAtClick = owedEditRef.current;
+		const owedAtClick = hasOwedDataRef.current();
 		try {
 			// 1. Convert reference image to base64 if provided.
 			let refImageBase64 = null;
@@ -750,7 +749,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 
 					<DataSource
 						openRef={ openRef }
-						owedEditRef={ owedEditRef }
+						hasOwedDataRef={ hasOwedDataRef }
 						chartId={ chartId }
 						uploadNonce={ uploadNonce }
 						onDataReady={ handleDataReady }
