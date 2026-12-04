@@ -120,7 +120,7 @@ class Visualizer_Elementor_Widget extends \Elementor\Widget_Base {
 						'visualizer-d3-renderer',
 						'vizD3Renderer',
 						array(
-							'iframeJsUrl' => VISUALIZER_ABSURL . 'classes/Visualizer/D3Renderer/build/iframe.js',
+							'iframeJsUrl' => Visualizer_Module::d3_iframe_js_url(),
 						)
 					);
 				}

@@ -744,6 +744,17 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Address of the script of the sandboxed D3 frame.
+	 *
+	 * It carries the plugin version, so a browser does not keep the script of an older version.
+	 *
+	 * @return string
+	 */
+	public static function d3_iframe_js_url() {
+		return add_query_arg( 'ver', Visualizer_Plugin::VERSION, VISUALIZER_ABSURL . 'classes/Visualizer/D3Renderer/build/iframe.js' );
+	}
+
+	/**
 	 * Checks if the PRO version is active.
 	 *
 	 * @since 3.3.0
