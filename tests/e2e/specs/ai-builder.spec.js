@@ -255,7 +255,7 @@ async function repairWithPendingData( admin, page, savedCode, repairCode, holdRe
  * @param {import('@playwright/test').Page}                      page   Page.
  * @param {{code: string, data_csv?: string}}                    output    Job output of the generation.
  * @param {string}                                               savedCode Chart code of the saved chart. The default fails with more than one row.
- * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator, uploads: Array<import('@playwright/test').Route>}>} The builder modal, its preview frame and the held uploads.
+ * @return {Promise<{modal: import('@playwright/test').Locator, preview: import('@playwright/test').FrameLocator}>} The builder modal and its preview frame.
  */
 async function generateDuringUpload( admin, page, output, savedCode = TOO_MANY_ROWS_CODE ) {
 	const { modal, preview } = await openSavedChart( admin, page, savedCode );
@@ -275,7 +275,7 @@ async function generateDuringUpload( admin, page, output, savedCode = TOO_MANY_R
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 	}
 	await jobs[ 0 ].fallback();
-	return { modal, preview, uploads };
+	return { modal, preview };
 }
 
 /**
@@ -516,13 +516,19 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( modal ).not.toContainText( 'These data changes do not match the current chart' );
 	} );
 
-	test( 'shows data that arrived during a generation when the generated data cannot be read', async ( { admin, page } ) => {
-		const { modal, preview, uploads } = await generateDuringUpload( admin, page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nz,9' } );
-		await expect.poll( () => uploads.length ).toBe( 2 );
-		await uploads[ 1 ].fulfill( { json: { success: false, data: { message: 'offline' } } } );
-
+	test( 'shows the data of the editor when the generated data cannot be read', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2' );
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nz,9' } );
+		const uploads = await holdAjax( page, 'visualizer-ai-upload' );
+
+		await regenerate( modal );
+		await expect.poll( () => uploads.length, { timeout: REPAIR_TIMEOUT_MS } ).toBe( 1 );
+		await uploads[ 0 ].fulfill( { json: { success: false, data: { message: 'offline' } } } );
+
 		await expect( modal ).toContainText( 'the extracted data could not be parsed' );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 	} );
 
 	test( 'keeps data whose check passed during a generation', async ( { admin, page } ) => {
@@ -683,7 +689,7 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3' );
 	} );
 
-	test( 'uploads the data of a generation after the upload before it answered', async ( { admin, page } ) => {
+	test( 'keeps an edit that the generation did not get', async ( { admin, page } ) => {
 		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
 		const jobs = await holdAjax( page, 'visualizer-ai-status' );
@@ -701,9 +707,10 @@ test.describe( 'AI Chart Builder preview', () => {
 		expect( uploads.length ).toBe( 1 );
 
 		await uploads[ 0 ].continue();
-		await expect.poll( () => uploads.length ).toBe( 2 );
-		await uploads[ 1 ].continue();
-		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3', { timeout: REPAIR_TIMEOUT_MS } );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2', { timeout: REPAIR_TIMEOUT_MS } );
+		// The data of the job is older than the edit, so the builder does not upload it.
+		await page.waitForTimeout( 1000 );
+		expect( uploads.length ).toBe( 1 );
 	} );
 
 	test( 'uploads text restored while the upload of an edit is pending', async ( { admin, page } ) => {

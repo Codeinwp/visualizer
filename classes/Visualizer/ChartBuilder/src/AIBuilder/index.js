@@ -440,6 +440,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 				refImageMime = refImage.type || 'image/jpeg';
 			}
 
+			// The rows the job gets. An edit that lands later is newer than the data the job returns.
+			const sentData = JSON.stringify( latestDataRef.current );
+
 			// 2. Kick off the async generation job.
 			// Pass the existing code when refining so the agent knows the current chart state.
 			const { workflow_id: workflowId } = await generateChart( chartId, prompt, series, data, code || null, refImageBase64, refImageMime );
@@ -468,11 +471,16 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					if ( dataCsv && uploadNonce ) {
 						try {
 							const trimmedCsv = String( dataCsv ).trim();
-							// The data of the job waits for the uploads of the data source, so the server keeps the rows of the job.
-							const parsed = await queueWrite( () => openRef.current && uploadCsvString( chartId, uploadNonce, trimmedCsv ) );
+							// The data of the job waits for the uploads of the data source. An edit that the job did not get stays.
+							let edited = false;
+							const parsed = await queueWrite( () => {
+								if ( ! openRef.current ) return null;
+								edited = JSON.stringify( latestDataRef.current ) !== sentData;
+								return edited ? null : uploadCsvString( chartId, uploadNonce, trimmedCsv );
+							} );
 							// The builder closed during the wait.
-							if ( ! parsed ) return;
-							generated = { csv: trimmedCsv, parsed };
+							if ( ! parsed && ! edited ) return;
+							if ( parsed ) generated = { csv: trimmedCsv, parsed };
 						} catch ( e ) {
 							dataFailed = true;
 						}
@@ -482,7 +490,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 						setInitialCsvText( generated.csv );
 						handleDataReady( generated.parsed.series, generated.parsed.data, true );
 					} else {
-						// Without data of its own, the new chart shows the newest data, also when that arrived during the generation.
+						// Without data of its own, or with data older than an edit, the new chart shows the newest data.
 						const newest = latestDataRef.current || { series, data };
 						setPreviewSeries( newest.series );
 						setPreviewData( newest.data );
