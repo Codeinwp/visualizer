@@ -274,10 +274,10 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	function applyImport( r ) {
 		onDataReady( r.series, r.data );
 		const csv = buildCsv( r.series, r.data );
+		owedEditRef.current = null;
 		if ( csv ) {
 			lastCsvRef.current = csv.trim();
 			appliedCsvRef.current = csv.trim();
-			owedEditRef.current = null;
 			setCsvText( csv );
 		}
 		setSource( 'manual' );
@@ -285,7 +285,10 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 
 	async function runImport( request ) {
 		setImporting( true );
+		// An import is a data change from its start. An edit that the builder owes stays marked when the import fails.
+		owedEditRef.current = owedEditRef.current || true;
 		await runUpload( request, applyImport );
+		if ( owedEditRef.current === true ) owedEditRef.current = null;
 		setImporting( false );
 	}
 

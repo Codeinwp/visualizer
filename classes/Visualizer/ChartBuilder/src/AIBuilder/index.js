@@ -217,7 +217,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const codeRef = useRef( null );
 	const latestDataRef = useRef( null );
 	const busyRef = useRef( false );
-	// The text of a data edit that no upload has brought to the builder yet, or null. The data source sets it.
+	// A data change of the user that the builder does not have yet: the text of an edit, true for an import,
+	// or null. The data source sets it.
 	const owedEditRef = useRef( null );
 	const openRef = useRef( true );
 	useEffect( () => () => { openRef.current = false; }, [] );
@@ -428,10 +429,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		setRenderError( null );
 		setDataIncompatible( null );
 		fixAttemptedRef.current = false;
-		// The rows the job gets. An edit that lands later is newer than the data the job returns.
-		// A builder without rows cannot compare them: its first rows can be the sample data.
-		const sentData = dataLoaded && JSON.stringify( [ series, data ] );
-		// The job does not get an edit that is still on its way to the server.
+		// The job does not get a data change that is still on its way to the builder, so its data is older.
 		const owedAtClick = owedEditRef.current;
 		try {
 			// 1. Convert reference image to base64 if provided.
@@ -475,16 +473,10 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					if ( dataCsv && uploadNonce ) {
 						try {
 							const trimmedCsv = String( dataCsv ).trim();
-							// The data of the job waits for the uploads of the data source. An edit that the job did not get stays.
-							let edited = false;
-							const parsed = await queueWrite( () => {
-								if ( ! openRef.current ) return null;
-								const latest = latestDataRef.current;
-								edited = !! owedAtClick || !! owedEditRef.current || ( !! sentData && !! latest && JSON.stringify( [ latest.series, latest.data ] ) !== sentData );
-								return edited ? null : uploadCsvString( chartId, uploadNonce, trimmedCsv );
-							} );
+							// The data of the job waits for the uploads of the data source. A data change that the job did not get stays.
+							const parsed = await queueWrite( () => openRef.current && ! owedAtClick && uploadCsvString( chartId, uploadNonce, trimmedCsv ) );
 							// The builder closed during the wait.
-							if ( ! parsed && ! edited ) return;
+							if ( ! parsed && ! owedAtClick ) return;
 							if ( parsed ) generated = { csv: trimmedCsv, parsed };
 						} catch ( e ) {
 							dataFailed = true;
@@ -495,7 +487,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 						setInitialCsvText( generated.csv );
 						handleDataReady( generated.parsed.series, generated.parsed.data, true );
 					} else {
-						// Without data of its own, or with data older than an edit, the new chart shows the newest data.
+						// Without data of its own, or with data older than a data change of the user, the new chart shows the newest data.
 						const newest = latestDataRef.current || { series, data };
 						setPreviewSeries( newest.series );
 						setPreviewData( newest.data );

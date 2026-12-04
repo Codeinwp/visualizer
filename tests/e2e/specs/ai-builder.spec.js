@@ -767,6 +767,42 @@ test.describe( 'AI Chart Builder preview', () => {
 		expect( uploads.length ).toBe( 2 );
 	} );
 
+	test( 'keeps an import on a new chart that the generation did not get', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'admin.php?page=visualizer' );
+		await waitForLibraryToLoad( page );
+		await mockGeneration( page, { code: GENERATED_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
+		const imports = await holdAjax( page, 'file_url' );
+		const sample = page.waitForResponse( ( response ) => ( response.request().postData() || '' ).includes( 'visualizer-ai-upload' ) );
+		await page.locator( '.add-new-chart' ).first().click();
+		await page.locator( '.viz-chooser-option--ai' ).click();
+		const modal = page.locator( '.viz-ai-builder-modal' );
+		await sample;
+
+		await importUrl( page, modal );
+		await expect.poll( () => imports.length ).toBe( 1 );
+		await regenerate( modal );
+		await imports[ 0 ].fulfill( { json: IMPORTED } );
+
+		const preview = modal.frameLocator( 'iframe[sandbox="allow-scripts"]' );
+		await expect( preview.locator( '.generated' ) ).toHaveCount( 1, { timeout: REPAIR_TIMEOUT_MS } );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( modal.locator( 'textarea' ).first() ).toHaveValue( IMPORTED_CSV );
+	} );
+
+	test( 'uploads the data of a generation after an import failed', async ( { admin, page } ) => {
+		const { modal, preview } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await mockGeneration( page, { code: ROW_COUNT_CODE, data_csv: 'a,b\nstring,number\nx,1\ny,2\nz,3' } );
+		const imports = await holdAjax( page, 'file_url' );
+
+		await importUrl( page, modal );
+		await expect.poll( () => imports.length ).toBe( 1 );
+		await imports[ 0 ].fulfill( { json: { success: false, data: { message: 'offline' } } } );
+		await expect( modal ).toContainText( 'offline' );
+		await regenerate( modal );
+
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 3', { timeout: REPAIR_TIMEOUT_MS } );
+	} );
+
 	test( 'uploads the data of a generation that started before the sample data loaded', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'admin.php?page=visualizer' );
 		await waitForLibraryToLoad( page );
