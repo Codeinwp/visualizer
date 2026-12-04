@@ -223,7 +223,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 
 	// Tells the builder whether the user started a data change that its rows do not have yet: an upload of an
 	// edit or of an import that waits or runs, or editor text that differs from the rows, also after its upload
-	// failed. Empty text and the sample are not data changes.
+	// failed. Empty text and the untouched first sample are not data changes.
 	useEffect( () => {
 		hasOwedDataRef.current = () => {
 			const trimmed = csvText.trim();

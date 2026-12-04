@@ -776,7 +776,7 @@ test.describe( 'AI Chart Builder preview', () => {
 
 		await csv.fill( 'a,b\nstring,number\nx,1\ny,2' );
 		await expect.poll( () => uploads.length ).toBe( 1 );
-		// The editor has the text of the rows of the builder again, and two uploads still wait.
+		// The editor has the text of the rows of the builder again, and the upload of the edit still waits.
 		await csv.fill( saved );
 		await regenerate( modal );
 		await uploads[ 0 ].continue();
