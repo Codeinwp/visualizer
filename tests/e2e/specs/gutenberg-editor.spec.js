@@ -85,9 +85,10 @@ test.describe( 'Charts with Gutenberg Editor', () => {
         // render in the parent document, not the canvas iframe.
         await expect( page.getByRole('button', { name: 'Edit Chart' }).first() ).toBeVisible();
         await page.getByRole('button', { name: 'Edit Chart' }).first().click();
-        //await page.goto('http://localhost:8889/wp-admin/post.php?post=29&action=edit');
-        await expect(page.getByLabel('Visualizer', { exact: true }).locator('h1')).toContainText('Visualizer');
-        await page.getByRole('button', { name: 'Close dialog' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Visualizer', exact: true });
+        await expect(dialog.locator('h1')).toContainText('Visualizer');
+        await dialog.getByRole('button', { name: /^Close(?: dialog)?$/ }).click();
+        await expect(dialog).toBeHidden();
     } );
 
     test( 'draws Google charts inside the editor canvas', async ( { admin, editor, page } ) => {
