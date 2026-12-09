@@ -62,3 +62,31 @@ for ( const [ postType, label ] of [ [ 'post', 'Post' ], [ 'page', 'Page' ] ] ) 
 		} );
 	} );
 }
+
+test( 'keeps the chart builder styles inside the builder', async ( { admin, page } ) => {
+	await admin.createNewPost();
+	await page.waitForFunction( () => typeof window.vizOpenAIBuilderNew === 'function' );
+
+	// Outside the builder's mount point, Chakra may only define its --chakra-* variables.
+	const rules = await page.evaluate( () => {
+		const found = { inside: 0, leaking: [] };
+		const walk = ( list ) => {
+			for ( const rule of list ) {
+				if ( rule instanceof CSSStyleRule ) {
+					if ( rule.selectorText.split( ',' ).every( ( part ) => part.trim().startsWith( '#viz-chart-builder-root' ) ) ) {
+						found.inside++;
+					} else if ( [ ...rule.style ].some( ( prop ) => ! prop.startsWith( '--chakra-' ) ) ) {
+						found.leaking.push( rule.selectorText );
+					}
+				} else if ( rule.cssRules ) {
+					walk( rule.cssRules );
+				}
+			}
+		};
+		document.querySelectorAll( 'style[data-emotion]' ).forEach( ( style ) => walk( style.sheet.cssRules ) );
+		return found;
+	} );
+
+	expect( rules.leaking ).toEqual( [] );
+	expect( rules.inside ).toBeGreaterThan( 0 );
+} );
