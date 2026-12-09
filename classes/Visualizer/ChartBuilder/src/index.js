@@ -6,12 +6,15 @@
  */
 import { render, createElement, useState, useEffect } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import { ChakraProvider, defaultSystem } from '@chakra-ui/react';
+import { ChakraProvider, createSystem, defaultConfig } from '@chakra-ui/react';
 import ChooserModal from './ChooserModal';
 import AIBuilder    from './AIBuilder/index';
 import './style.scss';
 
 const CHOOSER_STORAGE_KEY = 'viz_chart_builder_default';
+const chartBuilderSystem = createSystem( defaultConfig, {
+	preflight: { scope: '#viz-chart-builder-root' },
+} );
 
 function getStoredBuilderChoice() {
 	try {
@@ -81,7 +84,7 @@ function ChartBuilderApp() {
 	function handleClose()     { setMode( 'hidden' ); setEditChartId( null ); }
 
 	return (
-		<ChakraProvider value={ defaultSystem }>
+		<ChakraProvider value={ chartBuilderSystem }>
 			<ChooserModal
 				isOpen={ mode === 'chooser' }
 				onClassic={ handleClassic }
