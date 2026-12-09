@@ -12,8 +12,37 @@ import AIBuilder    from './AIBuilder/index';
 import './style.scss';
 
 const CHOOSER_STORAGE_KEY = 'viz_chart_builder_default';
-const chartBuilderSystem = createSystem( defaultConfig, {
-	preflight: { scope: '#viz-chart-builder-root' },
+const ROOT = '#viz-chart-builder-root';
+
+// Chakra's reset and global styles target the whole page by default, so they also style the block editor
+// and wp-admin around the builder. Keep both inside the builder's mount point, which holds everything it renders.
+const scopeSelector = ( selector ) =>
+	selector
+		.split( ',' )
+		.map( ( part ) => `${ ROOT } ${ part.trim() }` )
+		.join( ', ' );
+
+const chartBuilderSystem = createSystem( {
+	...defaultConfig,
+	preflight: { scope: ROOT },
+	globalCss: {
+		...Object.fromEntries(
+			Object.entries( defaultConfig.globalCss )
+				.filter( ( [ selector ] ) => selector !== 'html' )
+				.map( ( [ selector, styles ] ) => [
+					scopeSelector( selector ),
+					styles,
+				] )
+		),
+		// On <html>, Chakra's font, color and line height lost to wp-admin's body styles, so the
+		// builder inherited wp-admin's. Keep that, and keep the palette its components read.
+		[ ROOT ]: {
+			colorPalette: 'gray',
+			color: 'inherit',
+			fontFamily: 'inherit',
+			lineHeight: 'inherit',
+		},
+	},
 } );
 
 function getStoredBuilderChoice() {
