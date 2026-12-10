@@ -1035,6 +1035,8 @@ test.describe( 'AI Chart Builder preview', () => {
 		await page.waitForTimeout( 1000 );
 		await csv.fill( IMPORTED_CSV );
 		await held[ 0 ].fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+		// Publish must follow the failure, within the debounce of the reverted edit.
+		await expect( modal ).toContainText( 'Upload refused.' );
 
 		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
 		await expect( modal ).toContainText( '[visualizer id=' );
