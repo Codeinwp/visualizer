@@ -100,6 +100,9 @@ const SOURCES = [
 	{ id: 'url',      Icon: IconUrl,    label: __( 'URL',     'visualizer' ) },
 ];
 
+// The publish step of the data source when no edit waits for its upload.
+const NO_WAITING_EDIT = () => {};
+
 const SAMPLE_CSV      = `Task,Hours per Day\nstring,number\nWork,11\nEat,2\nCommute,2\nWatch TV,2\nSleep,7`;
 const PLACEHOLDER_CSV = `Month,Revenue,Costs\nstring,number,number\nJan,45000,32000\nFeb,52000,38000`;
 
@@ -243,12 +246,14 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 			return;
 		}
 		const upload = () => {
-			flushEditRef.current = () => {};
+			flushEditRef.current = NO_WAITING_EDIT;
 			const userData = ! isSample( trimmed );
 			lastCsvRef.current = trimmed;
 			runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ).catch( ( e ) => {
-				// The server does not hold this text, so the editor can upload it again.
+				// The server does not hold this text, so the editor can upload it again, and the next Publish
+				// does, unless a newer edit waits.
 				if ( lastCsvRef.current === trimmed ) lastCsvRef.current = null;
+				if ( flushEditRef.current === NO_WAITING_EDIT ) flushEditRef.current = upload;
 				throw e;
 			} ), ( r ) => {
 				appliedCsvRef.current = trimmed;
@@ -263,7 +268,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		};
 		return () => {
 			clearTimeout( t );
-			flushEditRef.current = () => {};
+			flushEditRef.current = NO_WAITING_EDIT;
 		};
 	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
