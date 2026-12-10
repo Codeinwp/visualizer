@@ -982,6 +982,37 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 	} );
 
+	test( 'uploads the newer edit on Publish after the uploads of both edits failed', async ( { admin, page } ) => {
+		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		const held = [];
+		let refuseUpload = true;
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( refuseUpload && ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
+				held.push( route );
+			} else {
+				await route.fallback();
+			}
+		} );
+		const csv = modal.locator( 'textarea' ).first();
+		await csv.fill( 'a,b\nstring,number\nx,1\ny,2\nz,3' );
+		await expect.poll( () => held.length ).toBe( 1 );
+		// The newer edit waits in the queue behind the older upload, and both fail.
+		await csv.fill( IMPORTED_CSV );
+		await page.waitForTimeout( 1000 );
+		await held[ 0 ].fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+		await expect.poll( () => held.length ).toBe( 2 );
+		await held[ 1 ].fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+
+		refuseUpload = false;
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		await waitForLibraryToLoad( page );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+	} );
+
 	test( 'uploads an edit again on Publish when only whitespace changed during its failed upload', async ( { admin, page } ) => {
 		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		const held = [];
