@@ -932,17 +932,49 @@ test.describe( 'AI Chart Builder preview', () => {
 		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
 		await expect( modal ).toContainText( '[visualizer id=' );
+		let uploads = 0;
+		page.on( 'request', ( request ) => {
+			if ( ( request.postData() || '' ).includes( 'visualizer-ai-upload' ) ) uploads++;
+		} );
 		// Done comes before the 700 ms wait of the edit ends.
 		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
-		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		const done = modal.getByRole( 'button', { name: 'Done' } );
+		await done.waitFor();
+		expect( uploads ).toBe( 0 );
+		await done.click();
 		await waitForLibraryToLoad( page );
 
 		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 	} );
 
+	test( 'does not close a builder opened again after Cancel ended a Done that waited', async ( { admin, page } ) => {
+		const { modal, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		const held = [];
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ! held.length && ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
+				held.push( route );
+			} else {
+				await route.fallback();
+			}
+		} );
+		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
+		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		await expect.poll( () => held.length ).toBe( 1 );
+		await modal.getByRole( 'button', { name: 'Cancel' } ).click();
+		await expect( modal ).toBeHidden();
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( modal ).toBeVisible();
+		await held[ 0 ].fulfill( { json: IMPORTED } );
+		await page.waitForTimeout( 1000 );
+		await expect( modal ).toBeVisible();
+	} );
+
 	test( 'keeps the builder open on Done when the upload of an edit fails', async ( { admin, page } ) => {
-		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
 		await expect( modal ).toContainText( '[visualizer id=' );
 		let refuseUpload = true;
@@ -959,7 +991,11 @@ test.describe( 'AI Chart Builder preview', () => {
 
 		refuseUpload = false;
 		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		await expect( modal ).toBeHidden();
 		await waitForLibraryToLoad( page );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 	} );
 
 	test( 'uploads a failed edit on Publish after a switch to the URL tab after the failure', async ( { admin, page } ) => {
@@ -1131,6 +1167,36 @@ test.describe( 'AI Chart Builder preview', () => {
 		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
 		await expect( modal ).toContainText( '[visualizer id=' );
 		await page.waitForTimeout( 1000 );
+		expect( uploads ).toBe( 3 );
+	} );
+
+	test( 'does not upload an edit again on Publish when its text came back and uploaded after its failure', async ( { admin, page } ) => {
+		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		const held = [];
+		let uploads = 0;
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ( route.request().postData() || '' ).includes( 'csv_string' ) ) {
+				uploads++;
+				if ( ! held.length ) {
+					held.push( route );
+					return;
+				}
+			}
+			await route.fallback();
+		} );
+		const csv = modal.locator( 'textarea' ).first();
+		await csv.fill( IMPORTED_CSV );
+		await expect.poll( () => held.length ).toBe( 1 );
+		// The other edit and the first text again both wait in the queue behind the first upload, which then fails.
+		await csv.fill( 'a,b\nstring,number\nx,1\ny,2\nz,3' );
+		await page.waitForTimeout( 1000 );
+		await csv.fill( IMPORTED_CSV );
+		await page.waitForTimeout( 1000 );
+		await held[ 0 ].fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+		await expect.poll( () => uploads ).toBe( 3 );
+
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
 		expect( uploads ).toBe( 3 );
 	} );
 

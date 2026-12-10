@@ -618,6 +618,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 			busyRef.current = false;
 			setSaving( false );
 		}
+		// Cancel or Close ended this builder during the wait.
+		if ( ! openRef.current ) return;
 		if ( hasOwedDataRef.current() ) {
 			setSaveError( __( 'Your latest data changes were not saved. Click Done to try again.', 'visualizer' ) );
 			return;

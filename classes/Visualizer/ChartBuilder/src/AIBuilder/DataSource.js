@@ -135,6 +135,8 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	const pendingUploadsRef = useRef( 0 );
 	// The timer of an edit that waits for its upload.
 	const waitingEditRef = useRef( null );
+	// Counts the uploads of editor text, so only the failure of the last one forgets the text the server holds.
+	const editUploadSeqRef = useRef( 0 );
 	// The sample of a data source that brought no rows yet is not data of the user.
 	const isSample = ( text ) => appliedCsvRef.current === null && text === SAMPLE_CSV;
 
@@ -235,9 +237,10 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 
 	// Uploads editor text. When the upload fails, the server does not hold the text, so the editor can upload it again.
 	function uploadEdit( trimmed ) {
+		const seq = ++editUploadSeqRef.current;
 		lastCsvRef.current = trimmed;
 		runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ).catch( ( e ) => {
-			if ( lastCsvRef.current === trimmed ) lastCsvRef.current = null;
+			if ( seq === editUploadSeqRef.current && lastCsvRef.current === trimmed ) lastCsvRef.current = null;
 			throw e;
 		} ), ( r ) => {
 			appliedCsvRef.current = trimmed;
@@ -268,7 +271,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// Publish and Done upload the editor text at once when the server does not hold it and no upload of it is
-	// queued: an edit that waits for its debounce, or an edit whose upload failed, also from another source tab.
+	// queued: text that waits for its debounce, or text whose upload failed, also from another source tab.
 	// An import that runs brings its own text, so the old text is not uploaded over it.
 	useEffect( () => {
 		flushEditRef.current = () => {
