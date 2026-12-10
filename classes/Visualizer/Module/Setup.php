@@ -69,6 +69,12 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addAction( 'action_scheduler_ensure_recurring_actions', 'ensure_refresh_db_action' );
 		$this->_addFilter( 'visualizer_schedule_refresh_chart', 'refresh_db_for_chart', 10, 3 );
 		$this->_addFilter( 'is_protected_meta', 'protect_chart_meta', 10, 3 );
+		$this->_addFilter( 'wp_get_revision_ui_diff', 'remove_unreadable_rows_from_revision_diff', 10, 3 );
+		$this->_addFilter( Visualizer_Plugin::FILTER_GET_CHART_SETTINGS, 'remove_image_of_unreadable_rows', 10, 2 );
+		$this->_addAction( 'transition_post_status', 'delete_image_after_status_change', null, 10, 3 );
+		$this->_addFilter( 'xmlrpc_enabled', 'restrict_xmlrpc_to_readable_rows' );
+		$this->_addAction( 'added_post_meta', 'delete_image_after_query_change', null, 10, 3 );
+		$this->_addAction( 'updated_post_meta', 'delete_image_after_query_change', null, 10, 3 );
 		$this->_addFilter( 'map_meta_cap', 'deny_json_headers_meta_caps', 10, 4 );
 		$this->_addFilter( 'wxr_export_skip_postmeta', 'skip_json_headers_in_export', 10, 2 );
 
@@ -313,6 +319,109 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		}
 	}
 
+
+	/**
+	 * Removes the chart content from a revision comparison for a user who cannot read the rows of the chart.
+	 *
+	 * WordPress compares the revisions of each post that its user can edit, and the content of a chart is its rows.
+	 *
+	 * @param array<int, array{id: string, name: string, diff: string}> $fields       The compared fields.
+	 * @param WP_Post|false                                             $compare_from The older revision, or false for none.
+	 * @param WP_Post                                                   $compare_to   The newer revision, or the post.
+	 * @return array<int, array{id: string, name: string, diff: string}>
+	 */
+	public function remove_unreadable_rows_from_revision_diff( $fields, $compare_from, $compare_to ) {
+		$parent_id = wp_is_post_revision( $compare_to );
+		if ( Visualizer_Plugin::CPT_VISUALIZER !== get_post_type( $parent_id ? $parent_id : $compare_to ) ) {
+			return $fields;
+		}
+		// The older revision can hold rows of a post-type query that the newer one no longer has.
+		if ( self::can_read_chart_rows( $compare_to->ID ) && ( ! $compare_from instanceof WP_Post || self::can_read_chart_rows( $compare_from->ID ) ) ) {
+			return $fields;
+		}
+		return array_values( wp_list_filter( $fields, array( 'id' => 'post_content' ), 'NOT' ) );
+	}
+
+	/**
+	 * Removes the rendered chart image from the settings for a user who cannot read the rows of the chart.
+	 *
+	 * The chart editor saves a picture of the chart in the `chart-img` setting, and the picture shows the rows.
+	 *
+	 * @param mixed $settings The chart settings.
+	 * @param int   $chart_id The chart ID.
+	 * @return mixed
+	 */
+	public function remove_image_of_unreadable_rows( $settings, $chart_id ) {
+		if ( is_array( $settings ) && isset( $settings['chart-img'] ) && ! self::can_read_chart_rows( $chart_id ) ) {
+			unset( $settings['chart-img'] );
+		}
+		return $settings;
+	}
+
+	/**
+	 * Applies the rule for the stored rows to an XML-RPC request.
+	 *
+	 * The XML-RPC methods of WordPress return the content of each post that its user can edit, and the content
+	 * of a chart is its rows. No screen of the plugin uses XML-RPC. The XML-RPC server runs this filter when it
+	 * starts, before a method checks what its user can do.
+	 *
+	 * @param bool $is_enabled Whether XML-RPC is enabled.
+	 * @return bool
+	 */
+	public function restrict_xmlrpc_to_readable_rows( $is_enabled ) {
+		$this->_addFilter( 'map_meta_cap', 'deny_chart_with_unreadable_rows', 10, 4 );
+		return $is_enabled;
+	}
+
+	/**
+	 * Refuses a chart, or a chart revision, to a user who cannot read its rows.
+	 *
+	 * @param string[] $caps    The primitive capabilities that the user needs.
+	 * @param string   $cap     The capability that is checked.
+	 * @param int      $user_id The user ID.
+	 * @param mixed[]  $args    The arguments of the check: the post ID comes first.
+	 * @return string[]
+	 */
+	public function deny_chart_with_unreadable_rows( $caps, $cap, $user_id, $args ) {
+		if ( ! in_array( $cap, array( 'edit_post', 'read_post' ), true ) || empty( $args[0] ) ) {
+			return $caps;
+		}
+		$parent_id = wp_is_post_revision( $args[0] );
+		if ( Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $parent_id ? $parent_id : $args[0] ) && ! self::can_read_chart_rows( $args[0] ) ) {
+			$caps[] = 'do_not_allow';
+		}
+		return $caps;
+	}
+
+	/**
+	 * Deletes the saved image of a chart that is no longer published, when its rows are not public.
+	 *
+	 * @param string  $new_status The new status.
+	 * @param string  $old_status The old status.
+	 * @param WP_Post $post       The post.
+	 * @return void
+	 */
+	public function delete_image_after_status_change( $new_status, $old_status, $post ) {
+		if ( Visualizer_Plugin::CPT_VISUALIZER === $post->post_type ) {
+			self::delete_image_of_private_rows( $post->ID );
+		}
+	}
+
+	/**
+	 * Deletes the saved image of an unpublished chart that gets a post-type query.
+	 *
+	 * A restored revision brings the query and the image in any order.
+	 *
+	 * @param int    $meta_id  The meta ID.
+	 * @param int    $chart_id The post ID.
+	 * @param string $meta_key The meta key.
+	 * @return void
+	 */
+	public function delete_image_after_query_change( $meta_id, $chart_id, $meta_key ) {
+		if ( in_array( $meta_key, array( Visualizer_Plugin::CF_FILTER_CONFIG, Visualizer_Plugin::CF_CHART_IMAGE ), true ) ) {
+			self::delete_image_of_private_rows( $chart_id );
+		}
+	}
 
 	/**
 	 * Marks the chart meta as protected.

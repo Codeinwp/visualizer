@@ -331,7 +331,7 @@ class Visualizer_Gutenberg_Block {
 		$data['visualizer-data'] = Visualizer_Module::sanitize_chart_data(
 			apply_filters(
 				Visualizer_Plugin::FILTER_GET_CHART_DATA,
-				Visualizer_Module::decode_content( html_entity_decode( get_post_field( 'post_content', $post_id, 'raw' ) ) ),
+				Visualizer_Module::can_read_chart_rows( $post_id ) ? Visualizer_Module::decode_content( html_entity_decode( get_post_field( 'post_content', $post_id, 'raw' ) ) ) : array(),
 				$post_id,
 				$data['visualizer-chart-type']
 			)
