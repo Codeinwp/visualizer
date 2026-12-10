@@ -8,36 +8,87 @@
 import { useState, useEffect, useRef } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { Box, Flex, Spinner, Text } from '@chakra-ui/react';
-import * as d3 from 'd3';
-import * as topojson from 'topojson-client';
 import CodeMirror from '@uiw/react-codemirror';
 import { javascript } from '@codemirror/lang-javascript';
-import { createChart, getChartNonce, fetchChart, saveChart, generateChart, pollStatus, uploadCsvString } from './api';
+import { createChart, getChartNonce, fetchChart, saveChart, generateChart, pollStatus, queueWrite, uploadCsvString } from './api';
 import DataSource from './DataSource';
 
-/** Convert Visualizer series + data arrays to plain objects for D3. */
-function toD3Values( series, data ) {
-	return data.map( ( row ) => {
-		const obj = {};
-		series.forEach( ( col, i ) => { obj[ col.label ] = row[ i ]; } );
-		return obj;
+/** How long the sandbox gets to answer before the render counts as failed. */
+const RENDER_TIMEOUT_MS = 10000;
+
+/**
+ * Run D3 code for a container, inside the sandboxed iframe of the D3 renderer.
+ *
+ * Chart code is saved by any user who can create charts, so it never runs in the wp-admin document.
+ *
+ * @param {string}      code      Chart code.
+ * @param {HTMLElement} container Element that receives the iframe. It must be in the document.
+ * @param {Array}       series    Chart series.
+ * @param {Array}       data      Chart rows.
+ * @return {Promise<?string>} The error message when the code fails, otherwise null.
+ */
+function renderD3( code, container, series, data ) {
+	if ( ! code || ! container ) return Promise.resolve( null );
+	container.innerHTML = '';
+
+	const iframeJsUrl = window.vizAIBuilder && window.vizAIBuilder.iframeJsUrl;
+	if ( ! iframeJsUrl ) {
+		return Promise.resolve( 'Chart error: the chart renderer is not loaded.' );
+	}
+
+	return new Promise( ( resolve ) => {
+		const view = container.ownerDocument.defaultView;
+		const iframe = container.ownerDocument.createElement( 'iframe' );
+		iframe.setAttribute( 'sandbox', 'allow-scripts' );
+		iframe.setAttribute(
+			'srcdoc',
+			'<!DOCTYPE html><html><head><meta charset="utf-8">' +
+			'<style>*{margin:0;padding:0;box-sizing:border-box}body{overflow:hidden}' +
+			'#chart{width:100%;height:100vh}</style></head>' +
+			'<body><div id="chart"></div>' +
+			'<script src="' + iframeJsUrl + '"><\/script></body></html>'
+		);
+		iframe.style.cssText = 'border:0;width:100%;height:100%;min-height:320px;display:block;';
+
+		let timer = null;
+		function finish( error ) {
+			view.removeEventListener( 'message', onMessage );
+			clearTimeout( timer );
+			resolve( error );
+		}
+		function onMessage( event ) {
+			if ( event.source !== iframe.contentWindow || ! event.data ) return;
+			if ( event.data.type === 'iframe-ready' ) {
+				iframe.contentWindow.postMessage( { type: 'render', code, series, data }, '*' );
+			}
+			if ( event.data.type === 'render-result' ) {
+				finish( typeof event.data.error === 'string' ? `Chart error: ${ event.data.error }` : null );
+			}
+		}
+		timer = setTimeout( () => finish( 'Chart error: the preview did not answer.' ), RENDER_TIMEOUT_MS );
+
+		view.addEventListener( 'message', onMessage );
+		container.appendChild( iframe );
 	} );
 }
 
-/** Execute D3 code in a container element. Returns an error message if it fails. */
-function renderD3( code, container, series, data ) {
-	if ( ! code || ! container ) return;
-	const values = toD3Values( series, data );
-	container.innerHTML = '';
-	try {
-		// eslint-disable-next-line no-new-func
-		new Function( 'd3', 'topojson', 'container', 'data', code )( d3, topojson, container, values );
-		return null;
-	} catch ( err ) {
-		const msg = `Chart error: ${ err.message }`;
-		container.innerHTML = `<p style="color:#c00;padding:12px">${ msg }</p>`;
-		return msg;
-	}
+/**
+ * Run D3 code out of sight, to learn whether it works with the given data.
+ *
+ * @param {string} code   Chart code.
+ * @param {Array}  series Chart series.
+ * @param {Array}  data   Chart rows.
+ * @return {Promise<?string>} The error message when the code fails, otherwise null.
+ */
+function testD3( code, series, data ) {
+	const host = document.createElement( 'div' );
+	host.style.cssText = 'position:absolute;left:-9999px;top:0;width:800px;height:400px;visibility:hidden;';
+	document.body.appendChild( host );
+
+	return renderD3( code, host, series, data ).then( ( error ) => {
+		host.remove();
+		return error;
+	} );
 }
 
 // ── Palette (matches ChooserModal / WP-admin style) ───────────────────────────
@@ -120,6 +171,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const [ chartId,     setChartId     ] = useState( null );
 	const [ uploadNonce, setUploadNonce ] = useState( null );
 	const [ initError,   setInitError   ] = useState( null );
+	const [ loading,     setLoading     ] = useState( !! initialChartId );
 
 	const [ series,         setSeries         ] = useState( [] );
 	const [ data,           setData           ] = useState( [] );
@@ -155,8 +207,24 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const lastSeriesKeyRef = useRef( null );
 	const fixAttemptedRef = useRef( false );
 	const codeOriginRef = useRef( 'agent' );
-	const isLocked = generating || fixing;
-	const canGenerate = !! prompt?.trim() && ! generating && ! fixing;
+	// Each code check is asynchronous. A check applies its result only while it is the latest of its kind.
+	const dataCheckRef = useRef( 0 );
+	const saveCheckRef = useRef( 0 );
+	// Data that the preview does not show yet: its data check has no answer, or the chart code failed with it.
+	const pendingDataRef = useRef( null );
+	// A generation, a repair, and a data source callback outlive the render that started them. They read the
+	// current chart code, the newest data, and whether a generation, a repair or Publish runs here.
+	const codeRef = useRef( null );
+	const latestDataRef = useRef( null );
+	const busyRef = useRef( false );
+	// Whether the user started a data change that the builder does not have yet. The data source sets it.
+	const hasOwedDataRef = useRef( () => false );
+	const flushEditRef = useRef( () => {} );
+	const openRef = useRef( true );
+	useEffect( () => () => { openRef.current = false; }, [] );
+	// A late answer of the chart load or of Publish must not meet newer code or data.
+	const isLocked = generating || fixing || saving || loading;
+	const canGenerate = !! prompt?.trim() && ! isLocked;
 
 	// Focus fullscreen overlay and enable Esc close.
 	useEffect( () => {
@@ -194,7 +262,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 			setChartId( parseInt( initialChartId, 10 ) );
 			Promise.all( [
 				getChartNonce( initialChartId ),
-				fetchChart( initialChartId ),
+				// The answer comes after the queued writes, so it has the rows and code the chart holds now.
+				queueWrite( () => fetchChart( initialChartId ) ),
 			] )
 				.then( ( [ nonceRes, chartRes ] ) => {
 					setUploadNonce( nonceRes.upload_nonce );
@@ -210,20 +279,17 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 							if ( csv ) setInitialCsvText( csv );
 						}
 						if ( existing.code ) {
+							codeRef.current = existing.code;
 							setCode( existing.code );
 						}
 					};
 
-					// Prefer localized chart if present; fall back to fetch response.
-					const chartKey = 'visualizer-' + initialChartId;
-					const existing = window.visualizer?.charts?.[ chartKey ];
-					if ( existing ) {
-						applyExisting( existing );
-					} else if ( chartRes ) {
-						applyExisting( chartRes );
-					}
+					// The chart of the page is older than the last write of a builder that closed.
+					const existing = chartRes || window.visualizer?.charts?.[ 'visualizer-' + initialChartId ];
+					if ( existing ) applyExisting( existing );
 				} )
-				.catch( ( e ) => setInitError( e.message ) );
+				.catch( ( e ) => setInitError( e.message ) )
+				.finally( () => setLoading( false ) );
 		} else {
 			createChart()
 				.then( ( res ) => { setChartId( res.chart_id ); setUploadNonce( res.upload_nonce ); } )
@@ -239,20 +305,28 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 			previewRef.current.innerHTML = '';
 			return;
 		}
-		const err = renderD3( activeCode, previewRef.current, previewSeries, previewData );
-		if ( editOpen ) {
-			setEditorError( err || null );
-			return;
-		}
-		if ( err ) {
-			setRenderError( err );
-			if ( codeOriginRef.current === 'agent' && ! fixing && ! fixAttemptedRef.current ) {
-				fixAttemptedRef.current = true;
-				autoFix( err );
+		let stale = false;
+		renderD3( activeCode, previewRef.current, previewSeries, previewData ).then( ( err ) => {
+			if ( stale ) return;
+			if ( editOpen ) {
+				setEditorError( err || null );
+				return;
 			}
-		} else {
-			setRenderError( null );
-		}
+			if ( err ) {
+				setRenderError( err );
+				// An error that arrives during a generation belongs to the code that the generation replaces.
+				if ( codeOriginRef.current === 'agent' && ! busyRef.current && ! fixAttemptedRef.current ) {
+					fixAttemptedRef.current = true;
+					autoFix( err );
+				}
+			} else {
+				setRenderError( null );
+			}
+		} );
+
+		return () => {
+			stale = true;
+		};
 	}, [ code, draftCode, editOpen, previewSeries, previewData ] );
 
 	// Fullscreen render
@@ -274,27 +348,63 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		};
 	}, [ fullScreen, code, series, data ] );
 
-	function handleDataReady( newSeries, newData ) {
+	/**
+	 * Replace the chart code. A pending data check tested the code it replaces, so its result no longer applies.
+	 *
+	 * @param {string} newCode Chart code.
+	 * @param {string} origin  'agent' or 'manual'.
+	 * @return {?{series: Array, data: Array}} Data that the preview does not show yet, or null when it shows the current data.
+	 */
+	function replaceCode( newCode, origin ) {
+		const pending = pendingDataRef.current;
+		dataCheckRef.current++;
+		pendingDataRef.current = null;
+		codeRef.current = newCode;
+		setCode( newCode );
+		codeOriginRef.current = origin;
+		return pending;
+	}
+
+	/**
+	 * Apply new data. Data that the user brings is checked with the chart code before the preview shows it.
+	 *
+	 * @param {Array}   newSeries Chart series.
+	 * @param {Array}   newData   Chart rows.
+	 * @param {boolean} generated True when the data comes with a generated chart, which was written for it. The
+	 *                            preview then runs the new code with it, with any column headers, so a chart
+	 *                            that fails is reported there and repaired.
+	 */
+	function handleDataReady( newSeries, newData, generated = false ) {
 		const nextKey = JSON.stringify( newSeries || [] );
-		const seriesChanged = lastSeriesKeyRef.current && lastSeriesKeyRef.current !== nextKey;
+		const seriesChanged = ! generated && lastSeriesKeyRef.current && lastSeriesKeyRef.current !== nextKey;
+		const check = ++dataCheckRef.current;
+		const currentCode = codeRef.current;
+		pendingDataRef.current = null;
+		latestDataRef.current = { series: newSeries, data: newData };
+		// A pending save check tested the code with the older data, so its result no longer applies.
+		saveCheckRef.current++;
 		setSeries( newSeries );
 		setData( newData );
 		setDataLoaded( true );
 
 		if ( seriesChanged ) {
+			pendingDataRef.current = { series: newSeries, data: newData };
 			setDataIncompatible( __( 'The column headers changed. Please regenerate to update the chart.', 'visualizer' ) );
 			setRenderError( null );
-		} else if ( code ) {
-			const testContainer = document.createElement( 'div' );
-			const err = renderD3( code, testContainer, newSeries, newData );
-			if ( err ) {
-				setDataIncompatible( __( 'These data changes do not match the current chart. Please regenerate to update the preview.', 'visualizer' ) );
-				setRenderError( null );
-			} else {
-				setPreviewSeries( newSeries );
-				setPreviewData( newData );
-				setDataIncompatible( null );
-			}
+		} else if ( currentCode && ! generated ) {
+			pendingDataRef.current = { series: newSeries, data: newData };
+			testD3( currentCode, newSeries, newData ).then( ( err ) => {
+				if ( check !== dataCheckRef.current ) return;
+				if ( err ) {
+					setDataIncompatible( __( 'These data changes do not match the current chart. Please regenerate to update the preview.', 'visualizer' ) );
+					setRenderError( null );
+				} else {
+					pendingDataRef.current = null;
+					setPreviewSeries( newSeries );
+					setPreviewData( newData );
+					setDataIncompatible( null );
+				}
+			} );
 		} else {
 			setPreviewSeries( newSeries );
 			setPreviewData( newData );
@@ -313,11 +423,14 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 
 	async function handleGenerate() {
 		if ( ! prompt?.trim() ) return;
+		busyRef.current = true;
 		setGenerating( true );
 		setGenError( null );
 		setRenderError( null );
 		setDataIncompatible( null );
 		fixAttemptedRef.current = false;
+		// The job does not get a data change that is still on its way to the builder, so its data is older.
+		const owedAtClick = hasOwedDataRef.current();
 		try {
 			// 1. Convert reference image to base64 if provided.
 			let refImageBase64 = null;
@@ -352,24 +465,36 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					const newCode = result.output?.code;
 					const dataCsv = result.output?.data_csv || result.output?.csv || null;
 					if ( ! newCode ) throw new Error( __( 'Generation completed but no code was returned.', 'visualizer' ) );
-					setCode( newCode );
-					codeOriginRef.current = 'agent';
+					// A closed builder must not upload: the data would replace newer data of the chart.
+					if ( ! openRef.current ) return;
+					// The data of the job is read first, so the new code replaces the old one in the step that ends the generation.
+					let generated = null;
+					let dataFailed = false;
 					if ( dataCsv && uploadNonce ) {
 						try {
 							const trimmedCsv = String( dataCsv ).trim();
-							const parsed = await uploadCsvString( chartId, uploadNonce, trimmedCsv );
-							setInitialCsvText( trimmedCsv );
-							handleDataReady( parsed.series, parsed.data );
+							// The data of the job waits for the uploads of the data source. A data change that the job did not get stays.
+							const parsed = await queueWrite( () => openRef.current && ! owedAtClick && uploadCsvString( chartId, uploadNonce, trimmedCsv ) );
+							// The builder closed during the wait.
+							if ( ! parsed && ! owedAtClick ) return;
+							if ( parsed ) generated = { csv: trimmedCsv, parsed };
 						} catch ( e ) {
-							setPreviewSeries( series );
-							setPreviewData( data );
-							setDataIncompatible( null );
+							dataFailed = true;
+						}
+					}
+					replaceCode( newCode, 'agent' );
+					if ( generated ) {
+						setInitialCsvText( generated.csv );
+						handleDataReady( generated.parsed.series, generated.parsed.data, true );
+					} else {
+						// Without data of its own, or with data older than a data change of the user, the new chart shows the newest data.
+						const newest = latestDataRef.current || { series, data };
+						setPreviewSeries( newest.series );
+						setPreviewData( newest.data );
+						setDataIncompatible( null );
+						if ( dataFailed ) {
 							setGenError( __( 'Chart generated, but the extracted data could not be parsed. Please verify the data or regenerate.', 'visualizer' ) );
 						}
-					} else {
-						setPreviewSeries( series );
-						setPreviewData( data );
-						setDataIncompatible( null );
 					}
 					return;
 				}
@@ -384,6 +509,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		} catch ( e ) {
 			setGenError( e.message );
 		} finally {
+			busyRef.current = false;
 			setGenerating( false );
 		}
 	}
@@ -402,7 +528,8 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	}
 
 	async function autoFix( errorMessage ) {
-		if ( ! chartId || ! dataLoaded || fixing ) return;
+		if ( ! chartId || ! dataLoaded || busyRef.current ) return;
+		busyRef.current = true;
 		setFixing( true );
 		setGenError( null );
 		try {
@@ -422,8 +549,13 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 				if ( status === 'completed' ) {
 					const newCode = result.output?.code;
 					if ( ! newCode ) throw new Error( __( 'Fix completed but no code was returned.', 'visualizer' ) );
-					setCode( newCode );
-					codeOriginRef.current = 'agent';
+					const pending = replaceCode( newCode, 'agent' );
+					if ( pending ) {
+						// The preview does not show the newest data yet. It runs the repaired code with it and reports a failure.
+						setPreviewSeries( pending.series );
+						setPreviewData( pending.data );
+						setDataIncompatible( null );
+					}
 					setRenderError( null );
 					return;
 				}
@@ -437,6 +569,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		} catch ( e ) {
 			setGenError( e.message );
 		} finally {
+			busyRef.current = false;
 			setFixing( false );
 		}
 	}
@@ -447,16 +580,57 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	}
 
 	async function handleSave() {
-		if ( ! code ) return;
+		if ( ! code || busyRef.current ) return;
+		// A repair that starts now would replace the code that this request publishes.
+		busyRef.current = true;
 		setSaving( true );
 		setSaveError( null );
 		try {
-			const res = await saveChart( chartId, title.trim() || __( 'AI Chart', 'visualizer' ), code );
+			flushEditRef.current();
+			const res = await queueWrite( () => openRef.current && saveChart( chartId, title.trim() || __( 'AI Chart', 'visualizer' ), code ) );
+			// The builder closed during the wait.
+			if ( ! res ) return;
+			// The upload of an edit failed, so the server does not hold the rows of the editor.
+			if ( hasOwedDataRef.current() ) {
+				setSaveError( __( 'The chart is published, but your latest data changes were not saved. Publish again to save them.', 'visualizer' ) );
+				return;
+			}
 			setShortcode( res.shortcode );
 		} catch ( e ) {
 			setSaveError( e.message );
 		} finally {
+			busyRef.current = false;
 			setSaving( false );
+		}
+	}
+
+	// Closing the builder cancels an edit that waits for its upload, so Done uploads it first and stays open
+	// when the server does not hold the rows of the editor.
+	async function handleDone() {
+		if ( busyRef.current ) return;
+		busyRef.current = true;
+		setSaving( true );
+		setSaveError( null );
+		try {
+			flushEditRef.current();
+			await queueWrite( () => {} );
+		} finally {
+			busyRef.current = false;
+			setSaving( false );
+		}
+		// Cancel or Close ended this builder during the wait.
+		if ( ! openRef.current ) return;
+		if ( hasOwedDataRef.current() ) {
+			setSaveError( __( 'Your latest data changes were not saved. Click Done to try again.', 'visualizer' ) );
+			return;
+		}
+		onClose();
+		if ( typeof window.vizAIBuilderDoneCallback === 'function' ) {
+			const cb = window.vizAIBuilderDoneCallback;
+			window.vizAIBuilderDoneCallback = null;
+			cb();
+		} else {
+			window.location.reload();
 		}
 	}
 
@@ -478,29 +652,31 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	}
 
 	function closeEditor() {
+		saveCheckRef.current++;
 		setEditOpen( false );
 		setEditorError( null );
 	}
 
 	function saveEditor() {
 		if ( ! draftCode ) return;
-		if ( dataLoaded && Array.isArray( series ) && Array.isArray( data ) && series.length ) {
-			const testContainer = document.createElement( 'div' );
-			const err = renderD3( draftCode, testContainer, series, data );
+		const hasData = dataLoaded && Array.isArray( series ) && Array.isArray( data ) && series.length;
+		const tested = hasData ? testD3( draftCode, series, data ) : Promise.resolve( null );
+		const check = ++saveCheckRef.current;
+		tested.then( ( err ) => {
+			if ( check !== saveCheckRef.current ) return;
 			if ( err ) {
 				setEditorError( err );
 				return;
 			}
-		}
-		setCode( draftCode );
-		codeOriginRef.current = 'manual';
-		setPreviewSeries( series );
-		setPreviewData( data );
-		setDataIncompatible( null );
-		setEditorError( null );
-		setRenderError( null );
-		fixAttemptedRef.current = false;
-		setEditOpen( false );
+			replaceCode( draftCode, 'manual' );
+			setPreviewSeries( series );
+			setPreviewData( data );
+			setDataIncompatible( null );
+			setEditorError( null );
+			setRenderError( null );
+			fixAttemptedRef.current = false;
+			setEditOpen( false );
+		} );
 	}
 
 	// ── Init / error states ───────────────────────────────────────────────────
@@ -538,7 +714,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					display="flex" flexDirection="column" gap="5"
 					borderRight="1px solid" borderColor={ C.border }
 				>
-					{ editOpen ? (
+					{ editOpen && (
 						<>
 							<Flex align="center" justify="space-between">
 								<Text fontSize="13px" fontWeight="600" color={ C.dark } lineHeight="1">
@@ -569,7 +745,10 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 									maxHeight="100%"
 									autoFocus
 									extensions={ [ javascript( { jsx: false } ) ] }
-									onChange={ ( value ) => setDraftCode( value ) }
+									onChange={ ( value ) => {
+										saveCheckRef.current++;
+										setDraftCode( value );
+									} }
 									editable={ ! isLocked }
 									basicSetup={ { lineNumbers: true } }
 								/>
@@ -594,8 +773,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 								</PillBtn>
 							</Flex>
 						</>
-					) : (
-						<>
+					) }
+					{ /* The steps stay mounted behind the code editor, so the data source keeps its rows. */ }
+					<Box display={ editOpen ? 'none' : 'contents' }>
 							{ /* Step 1: Data source */ }
 							<Flex align="center" gap="2.5">
 								<StepBadge num="1" active={ true } />
@@ -605,6 +785,9 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 							</Flex>
 
 					<DataSource
+						openRef={ openRef }
+						hasOwedDataRef={ hasOwedDataRef }
+						flushEditRef={ flushEditRef }
 						chartId={ chartId }
 						uploadNonce={ uploadNonce }
 						onDataReady={ handleDataReady }
@@ -769,8 +952,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 									</Box>
 								) }
 							</Box>
-						</>
-					) }
+					</Box>
 				</Box>
 
 				{ /* ── Right: rebuilt preview panel ─────────────────────────────── */ }
@@ -937,7 +1119,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 								sx={ { '&::placeholder': { color: C.gray3 }, '&:focus': { borderColor: C.dark } } }
 							/>
 						</Box>
-						<PillBtn onClick={ handleSave } disabled={ saving || isLocked } bg={ C.teal }>
+						<PillBtn onClick={ handleSave } disabled={ isLocked } bg={ C.teal }>
 							{ saving ? __( 'Publishing…', 'visualizer' ) : __( 'Publish chart', 'visualizer' ) }
 						</PillBtn>
 					</>
@@ -945,16 +1127,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 
 				{ shortcode && (
 					<PillBtn
-						onClick={ () => {
-							onClose();
-							if ( typeof window.vizAIBuilderDoneCallback === 'function' ) {
-								const cb = window.vizAIBuilderDoneCallback;
-								window.vizAIBuilderDoneCallback = null;
-								cb();
-							} else {
-								window.location.reload();
-							}
-						} }
+						onClick={ handleDone }
 						disabled={ isLocked }
 						bg={ C.dark }
 					>
