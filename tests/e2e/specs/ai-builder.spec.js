@@ -954,6 +954,34 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 	} );
 
+	test( 'does not upload an older edit again on Publish after a newer edit was uploaded', async ( { admin, page } ) => {
+		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		const held = [];
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ! held.length && ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
+				held.push( route );
+			} else {
+				await route.fallback();
+			}
+		} );
+		const csv = modal.locator( 'textarea' ).first();
+		await csv.fill( 'a,b\nstring,number\nx,1\ny,2\nz,3' );
+		await expect.poll( () => held.length ).toBe( 1 );
+		// The newer edit waits in the queue behind the older upload, which then fails.
+		await csv.fill( IMPORTED_CSV );
+		await page.waitForTimeout( 1000 );
+		await held[ 0 ].fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		await waitForLibraryToLoad( page );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+	} );
+
 	test( 'shows the rows of an upload that answered before the builder closed', async ( { admin, page } ) => {
 		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
