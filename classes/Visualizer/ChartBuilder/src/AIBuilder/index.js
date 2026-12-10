@@ -219,6 +219,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 	const busyRef = useRef( false );
 	// Whether the user started a data change that the builder does not have yet. The data source sets it.
 	const hasOwedDataRef = useRef( () => false );
+	const flushEditRef = useRef( () => {} );
 	const openRef = useRef( true );
 	useEffect( () => () => { openRef.current = false; }, [] );
 	// A late answer of the chart load or of Publish must not meet newer code or data.
@@ -585,9 +586,15 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		setSaving( true );
 		setSaveError( null );
 		try {
+			flushEditRef.current();
 			const res = await queueWrite( () => openRef.current && saveChart( chartId, title.trim() || __( 'AI Chart', 'visualizer' ), code ) );
 			// The builder closed during the wait.
 			if ( ! res ) return;
+			// The upload of an edit failed, so the server does not hold the rows of the editor.
+			if ( hasOwedDataRef.current() ) {
+				setSaveError( __( 'The chart is published, but your latest data changes were not saved. Publish again to save them.', 'visualizer' ) );
+				return;
+			}
 			setShortcode( res.shortcode );
 		} catch ( e ) {
 			setSaveError( e.message );
@@ -750,6 +757,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 					<DataSource
 						openRef={ openRef }
 						hasOwedDataRef={ hasOwedDataRef }
+						flushEditRef={ flushEditRef }
 						chartId={ chartId }
 						uploadNonce={ uploadNonce }
 						onDataReady={ handleDataReady }

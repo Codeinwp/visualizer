@@ -103,7 +103,7 @@ const SOURCES = [
 const SAMPLE_CSV      = `Task,Hours per Day\nstring,number\nWork,11\nEat,2\nCommute,2\nWatch TV,2\nSleep,7`;
 const PLACEHOLDER_CSV = `Month,Revenue,Costs\nstring,number,number\nJan,45000,32000\nFeb,52000,38000`;
 
-export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoaded, initialCsvText = '', openRef, hasOwedDataRef, disabled: builderLocked = false, dataWarning = null, onClearWarning = null } ) {
+export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoaded, initialCsvText = '', openRef, hasOwedDataRef, flushEditRef, disabled: builderLocked = false, dataWarning = null, onClearWarning = null } ) {
 	const isPro = !! window?.vizAIBuilder?.isPro;
 	const [ source,  setSource  ] = useState( 'manual' );
 	const [ loading, setLoading ] = useState( false );
@@ -242,7 +242,8 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 			setError( __( 'CSV must include header and types rows.', 'visualizer' ) );
 			return;
 		}
-		const t = setTimeout( () => {
+		const upload = () => {
+			flushEditRef.current = () => {};
 			const userData = ! isSample( trimmed );
 			lastCsvRef.current = trimmed;
 			runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ).catch( ( e ) => {
@@ -253,8 +254,17 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 				appliedCsvRef.current = trimmed;
 				onDataReady( r.series, r.data );
 			}, userData );
-		}, 700 );
-		return () => clearTimeout( t );
+		};
+		const t = setTimeout( upload, 700 );
+		// Publish starts the upload of a waiting edit at once, so the edit is queued before the code.
+		flushEditRef.current = () => {
+			clearTimeout( t );
+			upload();
+		};
+		return () => {
+			clearTimeout( t );
+			flushEditRef.current = () => {};
+		};
 	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// Runs the uploads one after another. Requests that overlap can reach the server and answer in any order,

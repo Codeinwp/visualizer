@@ -914,6 +914,36 @@ test.describe( 'AI Chart Builder preview', () => {
 		expect( saves ).toBe( 1 );
 	} );
 
+	test( 'publishes an edit made just before Publish', async ( { admin, page } ) => {
+		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		// Publish comes before the 700 ms wait of the edit ends.
+		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		await waitForLibraryToLoad( page );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+		await expect( modal.locator( 'textarea' ).first() ).toHaveValue( IMPORTED_CSV );
+	} );
+
+	test( 'reports an edit whose upload failed on Publish', async ( { admin, page } ) => {
+		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
+				await route.fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+			} else {
+				await route.fallback();
+			}
+		} );
+		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+
+		await expect( modal ).toContainText( 'your latest data changes were not saved' );
+		await expect( modal ).not.toContainText( '[visualizer id=' );
+	} );
+
 	test( 'shows the rows of an upload that answered before the builder closed', async ( { admin, page } ) => {
 		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
