@@ -982,6 +982,26 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 	} );
 
+	test( 'uploads an edit again on Publish when only whitespace changed during its failed upload', async ( { admin, page } ) => {
+		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		const held = [];
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ! held.length && ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
+				held.push( route );
+			} else {
+				await route.fallback();
+			}
+		} );
+		const csv = modal.locator( 'textarea' ).first();
+		await csv.fill( IMPORTED_CSV );
+		await expect.poll( () => held.length ).toBe( 1 );
+		await csv.fill( IMPORTED_CSV + '\n' );
+		await held[ 0 ].fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+	} );
+
 	test( 'shows the rows of an upload that answered before the builder closed', async ( { admin, page } ) => {
 		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );

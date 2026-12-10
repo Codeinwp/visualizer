@@ -136,8 +136,8 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	const appliedCsvRef = useRef( null );
 	// The uploads of user data that wait or run.
 	const pendingUploadsRef = useRef( 0 );
-	// Counts the changes of the editor text, so an upload knows whether its text is still the latest.
-	const editCountRef = useRef( 0 );
+	// The trimmed editor text, so a failed upload knows whether its text is still the latest.
+	const latestCsvRef = useRef( '' );
 	// The sample of a data source that brought no rows yet is not data of the user.
 	const isSample = ( text ) => appliedCsvRef.current === null && text === SAMPLE_CSV;
 
@@ -238,7 +238,7 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 
 	// Manual CSV: debounce 700 ms — uploads whenever the full CSV text changes.
 	useEffect( () => {
-		const edit = ++editCountRef.current;
+		latestCsvRef.current = csvText.trim();
 		if ( ( source !== 'manual' && source !== 'sheet' ) || ! csvText.trim() || ! chartId || ! uploadNonce ) return;
 		if ( disabled ) return;
 		const trimmed = csvText.trim();
@@ -253,10 +253,10 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 			const userData = ! isSample( trimmed );
 			lastCsvRef.current = trimmed;
 			runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ).catch( ( e ) => {
-				// The server does not hold this text, so the editor can upload it again. While the text is the latest
-				// edit and no newer edit waits, the next Publish uploads it.
+				// The server does not hold this text, so the editor can upload it again. While the editor still holds
+				// this text and no newer edit waits, the next Publish uploads it.
 				if ( lastCsvRef.current === trimmed ) lastCsvRef.current = null;
-				if ( editCountRef.current === edit && flushEditRef.current === NO_WAITING_EDIT ) flushEditRef.current = upload;
+				if ( latestCsvRef.current === trimmed && flushEditRef.current === NO_WAITING_EDIT ) flushEditRef.current = upload;
 				throw e;
 			} ), ( r ) => {
 				appliedCsvRef.current = trimmed;
