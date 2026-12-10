@@ -253,10 +253,11 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 			const userData = ! isSample( trimmed );
 			lastCsvRef.current = trimmed;
 			runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ).catch( ( e ) => {
-				// The server does not hold this text, so the editor can upload it again. When the editor still holds it,
-				// the next Publish uploads it, if the editor holds it then too: an import can replace it in between.
+				// The server does not hold this text, so the editor can upload it again. When the editor still holds it
+				// and no upload of it waits, the next Publish uploads it, if the editor holds it then too: an import can
+				// replace it in between.
 				if ( lastCsvRef.current === trimmed ) lastCsvRef.current = null;
-				if ( latestCsvRef.current === trimmed ) {
+				if ( latestCsvRef.current === trimmed && flushEditRef.current === NO_WAITING_EDIT ) {
 					flushEditRef.current = () => latestCsvRef.current === trimmed && upload();
 				}
 				throw e;

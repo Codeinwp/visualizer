@@ -1013,6 +1013,35 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
 	} );
 
+	test( 'uploads an edit once on Publish when it came back while its failed upload ran', async ( { admin, page } ) => {
+		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		const held = [];
+		let uploads = 0;
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ( route.request().postData() || '' ).includes( 'csv_string' ) ) {
+				uploads++;
+				if ( ! held.length ) {
+					held.push( route );
+					return;
+				}
+			}
+			await route.fallback();
+		} );
+		const csv = modal.locator( 'textarea' ).first();
+		await csv.fill( IMPORTED_CSV );
+		await expect.poll( () => held.length ).toBe( 1 );
+		// The other edit waits in the queue, then the first text comes back and its upload fails during the debounce.
+		await csv.fill( 'a,b\nstring,number\nx,1\ny,2\nz,3' );
+		await page.waitForTimeout( 1000 );
+		await csv.fill( IMPORTED_CSV );
+		await held[ 0 ].fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		await page.waitForTimeout( 1000 );
+		expect( uploads ).toBe( 3 );
+	} );
+
 	test( 'uploads an edit again on Publish when only whitespace changed during its failed upload', async ( { admin, page } ) => {
 		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		const held = [];
