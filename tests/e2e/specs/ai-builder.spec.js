@@ -1002,6 +1002,37 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( modal ).toContainText( '[visualizer id=' );
 	} );
 
+	test( 'does not upload a failed edit on Publish after an import replaced it', async ( { admin, page } ) => {
+		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		const held = [];
+		let uploads = 0;
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			const body = route.request().postData() || '';
+			if ( body.includes( 'file_url' ) ) {
+				await route.fulfill( { json: IMPORTED } );
+			} else if ( body.includes( 'csv_string' ) ) {
+				uploads++;
+				if ( ! held.length ) {
+					held.push( route );
+				} else {
+					await route.fallback();
+				}
+			} else {
+				await route.fallback();
+			}
+		} );
+		await modal.locator( 'textarea' ).first().fill( 'a,b\nstring,number\nx,1\ny,2\nz,3' );
+		await expect.poll( () => held.length ).toBe( 1 );
+		// The import waits in the queue behind the edit, which then fails.
+		await importUrl( page, modal );
+		await held[ 0 ].fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+		await expect( modal.locator( 'textarea' ).first() ).toHaveValue( IMPORTED_CSV );
+
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		expect( uploads ).toBe( 1 );
+	} );
+
 	test( 'shows the rows of an upload that answered before the builder closed', async ( { admin, page } ) => {
 		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
