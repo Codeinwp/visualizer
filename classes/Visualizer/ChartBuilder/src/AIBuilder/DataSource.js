@@ -100,9 +100,6 @@ const SOURCES = [
 	{ id: 'url',      Icon: IconUrl,    label: __( 'URL',     'visualizer' ) },
 ];
 
-// The publish step of the data source when no edit waits for its upload.
-const NO_WAITING_EDIT = () => {};
-
 const SAMPLE_CSV      = `Task,Hours per Day\nstring,number\nWork,11\nEat,2\nCommute,2\nWatch TV,2\nSleep,7`;
 const PLACEHOLDER_CSV = `Month,Revenue,Costs\nstring,number,number\nJan,45000,32000\nFeb,52000,38000`;
 
@@ -136,8 +133,8 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 	const appliedCsvRef = useRef( null );
 	// The uploads of user data that wait or run.
 	const pendingUploadsRef = useRef( 0 );
-	// The trimmed editor text, so a failed upload knows whether its text is still the latest.
-	const latestCsvRef = useRef( '' );
+	// The timer of an edit that waits for its upload.
+	const waitingEditRef = useRef( null );
 	// The sample of a data source that brought no rows yet is not data of the user.
 	const isSample = ( text ) => appliedCsvRef.current === null && text === SAMPLE_CSV;
 
@@ -236,9 +233,20 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 		};
 	} );
 
+	// Uploads editor text. When the upload fails, the server does not hold the text, so the editor can upload it again.
+	function uploadEdit( trimmed ) {
+		lastCsvRef.current = trimmed;
+		runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ).catch( ( e ) => {
+			if ( lastCsvRef.current === trimmed ) lastCsvRef.current = null;
+			throw e;
+		} ), ( r ) => {
+			appliedCsvRef.current = trimmed;
+			onDataReady( r.series, r.data );
+		}, ! isSample( trimmed ) );
+	}
+
 	// Manual CSV: debounce 700 ms — uploads whenever the full CSV text changes.
 	useEffect( () => {
-		latestCsvRef.current = csvText.trim();
 		if ( ( source !== 'manual' && source !== 'sheet' ) || ! csvText.trim() || ! chartId || ! uploadNonce ) return;
 		if ( disabled ) return;
 		const trimmed = csvText.trim();
@@ -248,35 +256,29 @@ export default function DataSource( { chartId, uploadNonce, onDataReady, dataLoa
 			setError( __( 'CSV must include header and types rows.', 'visualizer' ) );
 			return;
 		}
-		const upload = () => {
-			flushEditRef.current = NO_WAITING_EDIT;
-			const userData = ! isSample( trimmed );
-			lastCsvRef.current = trimmed;
-			runUpload( () => uploadCsvString( chartId, uploadNonce, trimmed ).catch( ( e ) => {
-				// The server does not hold this text, so the editor can upload it again. When the editor still holds it
-				// and no upload of it waits, the next Publish uploads it, if the editor holds it then too: an import can
-				// replace it in between.
-				if ( lastCsvRef.current === trimmed ) lastCsvRef.current = null;
-				if ( latestCsvRef.current === trimmed && flushEditRef.current === NO_WAITING_EDIT ) {
-					flushEditRef.current = () => latestCsvRef.current === trimmed && upload();
-				}
-				throw e;
-			} ), ( r ) => {
-				appliedCsvRef.current = trimmed;
-				onDataReady( r.series, r.data );
-			}, userData );
-		};
-		const t = setTimeout( upload, 700 );
-		// Publish starts the upload of a waiting edit at once, so the edit is queued before the code.
-		flushEditRef.current = () => {
-			clearTimeout( t );
-			upload();
-		};
+		const t = setTimeout( () => {
+			waitingEditRef.current = null;
+			uploadEdit( trimmed );
+		}, 700 );
+		waitingEditRef.current = t;
 		return () => {
 			clearTimeout( t );
-			flushEditRef.current = NO_WAITING_EDIT;
+			waitingEditRef.current = null;
 		};
 	}, [ source, csvText, uploadNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// Publish and Done upload the editor text at once when the server does not hold it and no upload of it is
+	// queued: an edit that waits for its debounce, or an edit whose upload failed, also from another source tab.
+	// An import that runs brings its own text, so the old text is not uploaded over it.
+	useEffect( () => {
+		flushEditRef.current = () => {
+			clearTimeout( waitingEditRef.current );
+			waitingEditRef.current = null;
+			const trimmed = csvText.trim();
+			if ( importing || ! trimmed || ! chartId || ! uploadNonce || lastCsvRef.current === trimmed || ! parseCsv( trimmed ) ) return;
+			uploadEdit( trimmed );
+		};
+	} );
 
 	// Runs the uploads one after another. Requests that overlap can reach the server and answer in any order,
 	// and both the server and the preview keep the rows of the last one.

@@ -928,6 +928,96 @@ test.describe( 'AI Chart Builder preview', () => {
 		await expect( modal.locator( 'textarea' ).first() ).toHaveValue( IMPORTED_CSV );
 	} );
 
+	test( 'uploads an edit made after Publish when Done closes the builder', async ( { admin, page } ) => {
+		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		// Done comes before the 700 ms wait of the edit ends.
+		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
+		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		await waitForLibraryToLoad( page );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+	} );
+
+	test( 'keeps the builder open on Done when the upload of an edit fails', async ( { admin, page } ) => {
+		const { modal } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		let refuseUpload = true;
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( refuseUpload && ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
+				await route.fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+			} else {
+				await route.fallback();
+			}
+		} );
+		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
+		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		await expect( modal ).toContainText( 'Your latest data changes were not saved' );
+
+		refuseUpload = false;
+		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		await waitForLibraryToLoad( page );
+	} );
+
+	test( 'uploads a failed edit on Publish after a switch to the URL tab after the failure', async ( { admin, page } ) => {
+		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await page.evaluate( () => {
+			window.vizAIBuilder.isPro = true;
+		} );
+		const held = [];
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ! held.length && ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
+				held.push( route );
+			} else {
+				await route.fallback();
+			}
+		} );
+		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
+		await expect.poll( () => held.length ).toBe( 1 );
+		await held[ 0 ].fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+		await expect( modal ).toContainText( 'Upload refused.' );
+		await modal.getByText( 'URL', { exact: true } ).click();
+
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		await waitForLibraryToLoad( page );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+	} );
+
+	test( 'uploads a failed edit on Publish after a switch to the URL tab before the failure', async ( { admin, page } ) => {
+		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
+		await page.evaluate( () => {
+			window.vizAIBuilder.isPro = true;
+		} );
+		const held = [];
+		await page.route( '**/admin-ajax.php', async ( route ) => {
+			if ( ! held.length && ( route.request().postData() || '' ).includes( 'visualizer-ai-upload' ) ) {
+				held.push( route );
+			} else {
+				await route.fallback();
+			}
+		} );
+		await modal.locator( 'textarea' ).first().fill( IMPORTED_CSV );
+		await expect.poll( () => held.length ).toBe( 1 );
+		await modal.getByText( 'URL', { exact: true } ).click();
+		await held[ 0 ].fulfill( { json: { success: false, data: { message: 'Upload refused.' } } } );
+		await expect( modal ).toContainText( 'Upload refused.' );
+
+		await modal.getByRole( 'button', { name: 'Publish chart' } ).click();
+		await expect( modal ).toContainText( '[visualizer id=' );
+		await modal.getByRole( 'button', { name: 'Done' } ).click();
+		await waitForLibraryToLoad( page );
+
+		await page.locator( `.visualizer-chart-edit[data-chart="${ chartId }"]` ).click();
+		await expect( preview.locator( '.rows' ) ).toHaveText( 'rows: 2' );
+	} );
+
 	test( 'reports an edit whose upload failed on Publish and uploads it on the next Publish', async ( { admin, page } ) => {
 		const { modal, preview, chartId } = await openSavedChart( admin, page, ROW_COUNT_CODE );
 		let refuseUpload = true;

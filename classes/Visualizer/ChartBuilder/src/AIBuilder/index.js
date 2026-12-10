@@ -604,6 +604,34 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 		}
 	}
 
+	// Closing the builder cancels an edit that waits for its upload, so Done uploads it first and stays open
+	// when the server does not hold the rows of the editor.
+	async function handleDone() {
+		if ( busyRef.current ) return;
+		busyRef.current = true;
+		setSaving( true );
+		setSaveError( null );
+		try {
+			flushEditRef.current();
+			await queueWrite( () => {} );
+		} finally {
+			busyRef.current = false;
+			setSaving( false );
+		}
+		if ( hasOwedDataRef.current() ) {
+			setSaveError( __( 'Your latest data changes were not saved. Click Done to try again.', 'visualizer' ) );
+			return;
+		}
+		onClose();
+		if ( typeof window.vizAIBuilderDoneCallback === 'function' ) {
+			const cb = window.vizAIBuilderDoneCallback;
+			window.vizAIBuilderDoneCallback = null;
+			cb();
+		} else {
+			window.location.reload();
+		}
+	}
+
 	function handleCopy() {
 		navigator.clipboard?.writeText( shortcode ).catch( () => {} );
 		setCopied( true );
@@ -1097,16 +1125,7 @@ export default function AIBuilder( { onClose, initialChartId = null } ) {
 
 				{ shortcode && (
 					<PillBtn
-						onClick={ () => {
-							onClose();
-							if ( typeof window.vizAIBuilderDoneCallback === 'function' ) {
-								const cb = window.vizAIBuilderDoneCallback;
-								window.vizAIBuilderDoneCallback = null;
-								cb();
-							} else {
-								window.location.reload();
-							}
-						} }
+						onClick={ handleDone }
 						disabled={ isLocked }
 						bg={ C.dark }
 					>
