@@ -126,6 +126,21 @@ class Visualizer_Source_Json extends Visualizer_Source {
 	}
 
 	/**
+	 * Sets the credentials of the requests, for a source whose parameters bring none.
+	 *
+	 * @param array{username: string, password: string}|string|null $auth The credentials; null changes nothing.
+	 * @return void
+	 */
+	public function setAuth( $auth ) {
+		if ( is_string( $auth ) ) {
+			$this->_headers['auth'] = $auth;
+		} elseif ( is_array( $auth ) ) {
+			$this->_headers['username'] = $auth['username'];
+			$this->_headers['password'] = $auth['password'];
+		}
+	}
+
+	/**
 	 * Get the root elements for JSON-endpoint.
 	 *
 	 * @since ?
@@ -429,15 +444,17 @@ class Visualizer_Source_Json extends Visualizer_Source {
 	private function connect( $url ) {
 		$args = array( 'method' => 'GET' );
 		if ( ! empty( $this->_headers ) ) {
-			$args = array( 'method' => strtoupper( $this->_headers['method'] ) );
-			if ( array_key_exists( 'auth', $this->_headers ) ) {
-				if ( ! empty( $this->_headers['auth'] ) ) {
-					$header_auth = explode( ':', $this->_headers['auth'] );
+			$args = array( 'method' => isset( $this->_headers['method'] ) ? strtoupper( $this->_headers['method'] ) : 'GET' );
+			// A next-page address comes from the response. The credentials go to the origin of the endpoint only.
+			$headers = Visualizer_Remote_Fetch::same_origin( $this->_url, $url ) ? $this->_headers : array();
+			if ( array_key_exists( 'auth', $headers ) ) {
+				if ( ! empty( $headers['auth'] ) ) {
+					$header_auth = explode( ':', $headers['auth'] );
 					$header_key = explode( ' ', reset( $header_auth ) );
 					$args['headers'] = array( 'Authorization' => reset( $header_key ) . ' ' . base64_encode( end( $header_key ) . ':' . end( $header_auth ) ) );
 				}
-			} elseif ( array_key_exists( 'username', $this->_headers ) && array_key_exists( 'password', $this->_headers ) && ! empty( $this->_headers['username'] ) && ! empty( $this->_headers['password'] ) ) {
-				$args['headers'] = array( 'Authorization' => 'Basic ' . base64_encode( $this->_headers['username'] . ':' . $this->_headers['password'] ) );
+			} elseif ( ! empty( $headers['username'] ) && ! empty( $headers['password'] ) ) {
+				$args['headers'] = array( 'Authorization' => 'Basic ' . base64_encode( $headers['username'] . ':' . $headers['password'] ) );
 			}
 		}
 

@@ -177,9 +177,10 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to perform this action.', 'visualizer' ) ) );
 		}
 
-		$params     = wp_parse_args( $_POST['params'] );
+		$params = wp_parse_args( $_POST['params'] );
 
 		$source = new Visualizer_Source_Json( $params );
+		$source->setAuth( self::saved_json_auth_for_editor( $params, isset( $params['chart'] ) ? absint( $params['chart'] ) : 0 ) );
 
 		$roots = $source->fetchRoots();
 		if ( empty( $roots ) ) {
@@ -213,6 +214,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		}
 
 		$source = new Visualizer_Source_Json( $params );
+		$source->setAuth( self::saved_json_auth_for_editor( $params, absint( $chart_id ) ) );
 		$source->fetch();
 		$data   = $source->getRawData();
 
@@ -222,6 +224,24 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 
 		$data   = Visualizer_Render_Layout::show( 'editor-table', self::sanitize_chart_data( $data ), $chart_id, 'viz-json-table', false, false );
 		wp_send_json_success( array( 'table' => $data, 'root' => $params['root'], 'url' => $params['url'], 'paging' => $source->getPaginationElements() ) );
+	}
+
+	/**
+	 * Returns the saved credentials that a JSON request from the chart editor uses.
+	 *
+	 * The chart editor does not show saved credentials, so its forms send empty credential fields for them.
+	 * A request that brings credentials, or asks to remove the saved ones, does not use them.
+	 *
+	 * @param array<string, mixed> $params   JSON source parameters from the chart editor, with slashes.
+	 * @param int                  $chart_id The chart ID.
+	 * @return array{username: string, password: string}|string|null The credentials, or null when the request uses none.
+	 */
+	private static function saved_json_auth_for_editor( $params, $chart_id ) {
+		$has_auth_input = ! empty( $params['clear_auth'] ) || ! empty( $params['auth'] ) || ! empty( $params['username'] ) || ! empty( $params['password'] );
+		if ( $has_auth_input || empty( $params['url'] ) || ! is_string( $params['url'] ) || ! self::can_edit_chart( $chart_id ) ) {
+			return null;
+		}
+		return self::get_saved_json_auth( $chart_id, wp_unslash( $params['url'] ) );
 	}
 
 	/**
@@ -243,7 +263,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 
 		$chart  = get_post( $chart_id );
 
+		// Read the saved credentials before the new endpoint replaces the one they belong to.
+		$saved_auth = self::saved_json_auth_for_editor( $params, $chart_id );
+
 		$source = new Visualizer_Source_Json( $params );
+		$source->setAuth( $saved_auth );
 		update_post_meta( $chart->ID, Visualizer_Plugin::CF_EDITABLE_TABLE, true );
 		$source->fetchFromEditableTable();
 
@@ -262,6 +286,14 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			$headers['auth'] = $params['auth'];
 		} elseif ( ! empty( $params['username'] ) && ! empty( $params['password'] ) ) {
 			$headers['auth'] = array( 'username' => $params['username'], 'password' => $params['password'] );
+		} elseif ( null !== $saved_auth ) {
+			// add_post_meta() removes slashes, and the saved value is already without them.
+			$headers['auth'] = wp_slash( $saved_auth );
+		}
+
+		if ( isset( $headers['auth'] ) ) {
+			// The credentials belong to this endpoint. See get_saved_json_auth().
+			$headers['auth_url'] = $params['url'];
 		}
 
 		add_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_HEADERS, $headers );
@@ -631,8 +663,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 						$post_meta = get_post_meta( $parent_chart_id );
 						$chart_id  = $new_chart_id;
 						foreach ( $post_meta as $key => $value ) {
-							// A copy refreshes reports with its own author's access.
-							if ( strpos( $key, 'visualizer-' ) !== false && Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER !== $key ) {
+							// A copy refreshes reports with its own author's access, and it has no image until it is saved.
+							if ( strpos( $key, 'visualizer-' ) !== false && ! in_array( $key, array( Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, Visualizer_Plugin::CF_CHART_IMAGE ), true ) ) {
 								add_post_meta( $new_chart_id, $key, self::maybe_decode_content( $value[0] ) );
 							}
 						}
@@ -651,7 +683,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		$_POST['save_chart_image'] = isset( $_POST['save_chart_image'] ) && 'yes' === $_POST['save_chart_image'] ? true : false;
 		$_POST['lazy_load_chart']  = isset( $_POST['lazy_load_chart'] ) && 'yes' === $_POST['lazy_load_chart'] ? true : false;
 
-		if ( isset( $_POST['chart-img'] ) && ! empty( $_POST['chart-img'] ) ) {
+		if ( ! empty( $_POST['chart-img'] ) && isset( $_GET['nonce'] ) && wp_verify_nonce( $_GET['nonce'] ) ) {
 			$attachment_id = $this->save_chart_image( $_POST['chart-img'], $chart_id, $_POST['save_chart_image'] );
 			if ( $attachment_id ) {
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, $attachment_id );
@@ -842,6 +874,10 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				$existing      = get_post_meta( $this->_chart->ID, Visualizer_Plugin::CF_SETTINGS, true );
 				if ( isset( $existing['colors'] ) && is_array( $existing['colors'] ) && ! isset( $post_settings['colors'] ) ) {
 					$post_settings['colors'] = $existing['colors'];
+				}
+				// The sidebar builds the slice fields from the rows, so a user who cannot read the rows posts none.
+				if ( isset( $existing['slices'] ) && ! isset( $post_settings['slices'] ) && ! self::can_read_chart_rows( $this->_chart->ID ) ) {
+					$post_settings['slices'] = $existing['slices'];
 				}
 				$post_settings = $this->sanitizeSettings( $post_settings );
 				update_post_meta( $this->_chart->ID, Visualizer_Plugin::CF_SETTINGS, $post_settings );
@@ -1313,6 +1349,14 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 
 		do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'Uploading data for chart %d with POST = %s and GET = %s', $chart_id, print_r( $_POST, true ), print_r( $_GET, true ) ), 'debug', __FILE__, __LINE__ );
 
+		// A new data source removes the post-type query of the chart, and the stored rows stay when it gives no data.
+		// A user who cannot read those rows does not get them in an editor, so that user cannot replace them or the query.
+		if ( $can_die && ! self::can_read_chart_rows( $chart_id ) ) {
+			$render = new Visualizer_Render_Page_Update( array( 'message' => esc_html__( 'You cannot change the data of this chart, because it comes from posts that you cannot read.', 'visualizer' ) ) );
+			$render->render();
+			( defined( 'WP_TESTS_DOMAIN' ) && function_exists( 'tests_add_filter' ) ) ? wp_die() : exit();
+		}
+
 		if ( ! isset( $_POST['vz-import-time'] ) ) {
 			apply_filters( 'visualizer_pro_remove_schedule', $chart_id );
 		}
@@ -1476,8 +1520,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			} else {
 				$post_meta = get_post_meta( $chart_id );
 				foreach ( $post_meta as $key => $value ) {
-					// A copy refreshes reports with its own author's access.
-					if ( strpos( $key, 'visualizer-' ) !== false && Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER !== $key ) {
+					// A copy refreshes reports with its own author's access, and it has no image until it is saved.
+					if ( strpos( $key, 'visualizer-' ) !== false && ! in_array( $key, array( Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, Visualizer_Plugin::CF_CHART_IMAGE ), true ) ) {
 						add_post_meta( $new_chart_id, $key, self::maybe_decode_content( $value[0] ) );
 					}
 				}
@@ -1748,17 +1792,21 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 	 *
 	 * @param string $base64_img Chart image.
 	 * @param int    $chart_id Chart ID.
-	 * @param bool   $save_attachment Save attachment.
+	 * @param bool   $save_attachment Save attachment. A chart whose rows are not public gets no image.
 	 * @return int Attachment ID, or 0 when no attachment was saved.
 	 */
 	public function save_chart_image( $base64_img, $chart_id, $save_attachment = true ) {
-		// Delete old chart image.
-		$old_attachment_id = get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE, true );
+		$filename = self::chart_image_filename( $chart_id );
+
+		// Delete the old chart image, but only the image of this chart.
+		$old_attachment_id = self::get_chart_image_id( $chart_id );
 		if ( $old_attachment_id ) {
 			wp_delete_attachment( $old_attachment_id, true );
 		}
 
-		if ( ! $save_attachment ) {
+		if ( ! $save_attachment || ! self::has_public_rows( $chart_id ) ) {
+			// The chart has no image now. A chart copied by an older version can still point to the image of its source chart.
+			delete_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_IMAGE );
 			return 0;
 		}
 
@@ -1773,7 +1821,6 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		if ( false === $decoded || 0 !== strncmp( $decoded, "\x89PNG\r\n\x1a\n", 8 ) ) {
 			return 0;
 		}
-		$filename        = 'visualization-' . $chart_id . '.png';
 		$file_type       = 'image/png';
 		$hashed_filename = $filename;
 

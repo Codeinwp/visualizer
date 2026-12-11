@@ -423,7 +423,8 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		}
 
 		if ( 'yes' === $atts['use_image'] ) {
-			$chart_image = $chart_data['chart_image'];
+			// Read the image on each render: the cached chart data can outlive the image.
+			$chart_image = self::get_chart_image_id( $chart->ID );
 			if ( $chart_image ) {
 				return '<div id="' . $id . '"' . $this->getHtmlAttributes( $attributes ) . '>' . wp_get_attachment_image( $chart_image, 'full' ) . '</div>';
 			}
@@ -475,9 +476,12 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 					$key        = $array[0];
 					$mime       = end( $array );
 				}
+				if ( ! isset( $actions[ $key ] ) ) {
+					continue;
+				}
 				$label          = $actions[ $key ]['label'];
 				$title          = $actions[ $key ]['title'];
-				$actions_div    .= sprintf( '<a href="#" class="visualizer-action visualizer-action-%s" data-visualizer-type="%s" data-visualizer-chart-id="%s" data-visualizer-container-id="%s" data-visualizer-mime="%s" title="%s"', $key, $key, $atts['id'], $id, $mime, $title );
+				$actions_div    .= sprintf( '<a href="#" class="visualizer-action visualizer-action-%s" data-visualizer-type="%s" data-visualizer-chart-id="%s" data-visualizer-container-id="%s" data-visualizer-mime="%s" title="%s"', esc_attr( $key ), esc_attr( $key ), esc_attr( $atts['id'] ), esc_attr( $id ), esc_attr( $mime ), esc_attr( $title ) );
 
 				if ( 'copy' === $key ) {
 					$copy           = $this->_getDataAs( $atts['id'], 'csv' );
@@ -552,7 +556,7 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 						'visualizer-d3-renderer',
 						'vizD3Renderer',
 						array(
-							'iframeJsUrl' => VISUALIZER_ABSURL . 'classes/Visualizer/D3Renderer/build/iframe.js',
+							'iframeJsUrl' => Visualizer_Module::d3_iframe_js_url(),
 						)
 					);
 					$d3_localized = true;
@@ -763,7 +767,6 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 				'type'                  => get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_TYPE, true ),
 				'settings'              => $settings,
 				'series'                => $series,
-				'chart_image'           => get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_IMAGE, true ),
 				'is_woocommerce_report' => $is_woocommerce_report,
 			);
 
