@@ -28,7 +28,7 @@
 class Visualizer_Plugin {
 
 	const NAME = 'visualizer';
-	const VERSION = '4.0.12';
+	const VERSION = '4.0.13';
 
 	// custom post types
 	const CPT_VISUALIZER = 'visualizer';
