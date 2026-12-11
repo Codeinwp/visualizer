@@ -1,3 +1,9 @@
+##### [Version 4.0.13](https://github.com/Codeinwp/visualizer/compare/v4.0.12...v4.0.13) (2026-12-11)
+
+- Fixed the block editor sidebar tabs showing without spacing
+- Enhanced security
+- Updated dependencies
+
 ##### [Version 4.0.12](https://github.com/Codeinwp/visualizer/compare/v4.0.11...v4.0.12) (2026-11-25)
 
 - Fixed chart creation through the upsert-chart ability
