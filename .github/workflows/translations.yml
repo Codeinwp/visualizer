@@ -39,7 +39,7 @@ jobs:
         with:
           fail-on-changes: "false"
           openrouter-key: ${{ secrets.OPEN_ROUTER_API_KEY }}
-          openrouter-model: "google/gemini-2.5-flash"
+          openrouter-model: "google/gemini-3.5-flash-lite"
           base-pot-file: "visualizer-base/languages/visualizer.pot"
           target-pot-file: "visualizer-head/languages/visualizer.pot"
           github-token: ${{ secrets.BOT_TOKEN }}
