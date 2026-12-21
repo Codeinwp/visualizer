@@ -174,7 +174,8 @@ test.describe( 'Classic editor shows stored chart text as text', () => {
 			data: {
 				items: [ { name: 'a', value: 1 } ],
 				[ MARKUP ]: [ { name: 'b', value: 2 } ],
-				[ `next${ MARKUP }` ]: 'http://93.184.216.34/visualizer-e2e.json?page=2',
+				// "$&" would repeat the matched text if the key were used as a replacement pattern.
+				[ `next$&${ MARKUP }` ]: 'http://93.184.216.34/visualizer-e2e.json?page=2',
 			},
 		} );
 
@@ -225,7 +226,10 @@ test.describe( 'Classic editor shows stored chart text as text', () => {
 		await expect( paging ).toHaveCount( 1 );
 		await expect( paging.first() ).toHaveAttribute(
 			'value',
-			`root>next${ MARKUP }`
+			`root>next$&${ MARKUP }`
+		);
+		await expect( paging.first() ).toHaveText(
+			`Get results from the first 5 pages using root ➤ next$&${ MARKUP.replace( />/g, ' ➤ ' ) }`
 		);
 
 		expect( await page.locator( 'img[src="data:,"]' ).count() ).toBe( 0 );

@@ -307,7 +307,7 @@ class Test_Visualizer_Editor_Output_Encoding extends WP_Ajax_UnitTestCase {
 		$html  = $this->render_line_sidebar(
 			array(
 				'description' => self::MARKUP,
-				'manual'      => self::MARKUP . ' &lt;kept&gt;',
+				'manual'      => array( self::MARKUP ),
 			),
 			array()
 		);
@@ -315,8 +315,58 @@ class Test_Visualizer_Editor_Output_Encoding extends WP_Ajax_UnitTestCase {
 
 		$this->assertNothingInjected( $xpath );
 		$this->assertSame( self::MARKUP, $xpath->query( '//textarea[@name="description"]' )->item( 0 )->textContent );
-		// The stored text is shown as it is, entities included.
-		$this->assertSame( self::MARKUP . ' &lt;kept&gt;', $xpath->query( '//textarea[@name="manual"]' )->item( 0 )->textContent );
+		// A value that is not text shows an empty field.
+		$this->assertSame( '', $xpath->query( '//textarea[@name="manual"]' )->item( 0 )->textContent );
+	}
+
+	/**
+	 * Settings text areas show the text that the settings save stored as it was typed.
+	 */
+	public function test_settings_text_areas_show_saved_text_as_typed() {
+		$typed = 'Revenue < 1M & costs';
+		// The settings save stores the description and the manual configuration this way.
+		$saved = sanitize_textarea_field( $typed );
+
+		$xpath = $this->parse(
+			$this->render_line_sidebar(
+				array(
+					'description' => $saved,
+					'manual'      => $saved,
+				),
+				array()
+			)
+		);
+
+		$this->assertSame( $typed, $xpath->query( '//textarea[@name="description"]' )->item( 0 )->textContent );
+		$this->assertSame( $typed, $xpath->query( '//textarea[@name="manual"]' )->item( 0 )->textContent );
+	}
+
+	/**
+	 * The filter selects show imported labels as their source text.
+	 */
+	public function test_filter_column_selects_show_imported_labels() {
+		// The imports store a label this way.
+		$label = sanitize_text_field( wp_strip_all_tags( 'a < b & c' ) );
+
+		$xpath = $this->parse(
+			$this->render_line_sidebar(
+				array(),
+				array(
+					array(
+						'label' => 'Month',
+						'type'  => 'string',
+					),
+					array(
+						'label' => $label,
+						'type'  => 'number',
+					),
+				)
+			)
+		);
+
+		$option = $xpath->query( '//select[@name="controls[filterColumnLabel]"]/option' )->item( 2 );
+		$this->assertSame( 'a < b & c', $option->textContent );
+		$this->assertSame( 'a < b & c', $option->getAttribute( 'value' ) );
 	}
 
 	/**
@@ -331,6 +381,17 @@ class Test_Visualizer_Editor_Output_Encoding extends WP_Ajax_UnitTestCase {
 		$this->assertNothingInjected( $xpath );
 		$this->assertSame( $query, $xpath->query( '//textarea[@name="query"]' )->item( 0 )->textContent );
 		$this->assertSame( (string) $chart_id, $xpath->query( '//form[@id="db-query-form"]/input[@name="chart_id"]' )->item( 0 )->getAttribute( 'value' ) );
+	}
+
+	/**
+	 * The query editor shows the sample query when the stored query is not text.
+	 */
+	public function test_query_editor_shows_sample_for_non_text_query() {
+		$chart_id = $this->create_chart();
+
+		$xpath = $this->parse( $this->render_layout( 'db-query', array( 'SELECT 1' ), $chart_id ) );
+
+		$this->assertStringContainsString( 'List Posts published per. month', $xpath->query( '//textarea[@name="query"]' )->item( 0 )->textContent );
 	}
 
 	/**
@@ -374,6 +435,19 @@ class Test_Visualizer_Editor_Output_Encoding extends WP_Ajax_UnitTestCase {
 		$option = $xpath->query( '//option[@value="' . $other_id . '"]' );
 		$this->assertSame( 1, $option->length );
 		$this->assertSame( self::MARKUP, $option->item( 0 )->textContent );
+	}
+
+	/**
+	 * The list of charts to import from shows the chart ID when the title is not text.
+	 */
+	public function test_chart_import_list_shows_id_for_non_text_title() {
+		$other_id = $this->create_chart( 'line', array( 'title' => array( 'text' => array( self::MARKUP ) ) ) );
+		$chart_id = $this->create_chart();
+
+		$xpath = $this->parse( $this->render_layout( 'tab-basic', $chart_id ) );
+
+		$this->assertNothingInjected( $xpath );
+		$this->assertSame( '#' . $other_id, $xpath->query( '//option[@value="' . $other_id . '"]' )->item( 0 )->textContent );
 	}
 
 	/**
