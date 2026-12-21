@@ -778,8 +778,12 @@ class Visualizer_Module {
 			// A number as the rotation field (an HTML number input) saves it, e.g. 45, -12.5, .5 or 1e2.
 			return (bool) preg_match( '/^-?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?$/i', $value );
 		}
-		// Hex, rgb()/rgba()/hsl()/hsla() as the colour pickers save them, or a colour keyword.
-		return (bool) preg_match( '/^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\((?:[-+0-9.%\s,\/]|deg|grad|rad|turn)+\))$/i', $value )
+		// Hex, rgb()/rgba()/hsl()/hsla() with three components and an optional alpha, as the colour pickers save them, or a colour keyword.
+		$part     = '[-+]?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?(?:%|deg|grad|rad|turn)?';
+		$commas   = $part . '\s*,\s*' . $part . '\s*,\s*' . $part . '(?:\s*,\s*' . $part . ')?';
+		$spaces   = $part . '\s+' . $part . '\s+' . $part . '(?:\s*\/\s*' . $part . ')?';
+		$function = '(?:rgba?|hsla?)\(\s*(?:' . $commas . '|' . $spaces . ')\s*\)';
+		return (bool) preg_match( '/^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|' . $function . ')$/i', $value )
 			|| in_array( strtolower( $value ), self::COLOR_KEYWORDS, true );
 	}
 

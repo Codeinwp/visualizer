@@ -431,6 +431,8 @@ class Visualizer_Elementor_Widget extends \Elementor\Widget_Base {
 	 * @return array<string, mixed>
 	 */
 	private function apply_custom_css_class_names( $settings, $chart_id ) {
+		// Class names are generated from customcss only; a stored list is never used.
+		unset( $settings['cssClassNames'] );
 		if ( empty( $settings['customcss'] ) || ! is_array( $settings['customcss'] ) ) {
 			return $settings;
 		}

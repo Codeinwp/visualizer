@@ -149,6 +149,38 @@ class Test_Visualizer_Custom_Css extends WP_UnitTestCase {
 			'bad hex length'             => array( array( 'tableCell' => array( 'color' => '#12345' ) ) ),
 			'rotation with a unit'       => array( array( 'tableCell' => array( 'transform' => '1e2deg' ) ) ),
 			'word that is not a colour'  => array( array( 'tableCell' => array( 'color' => 'notacolor' ) ) ),
+			'function without numbers'   => array( array( 'tableCell' => array( 'color' => 'rgb(deg)' ) ) ),
+			'function with empty parts'  => array( array( 'tableCell' => array( 'color' => 'rgb(,,,)' ) ) ),
+			'function with two parts'    => array( array( 'tableCell' => array( 'color' => 'rgb(1, 2)' ) ) ),
 		);
+	}
+
+	/**
+	 * The block editor's chart data never carries a stored class name list.
+	 */
+	public function test_block_chart_data_drops_stored_class_names() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$chart_id = self::factory()->post->create(
+			array(
+				'post_type'    => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'  => 'publish',
+				'post_content' => serialize( array( array( 'a' ) ) ),
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'tabular' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'DataTable' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SERIES, array() );
+		update_post_meta(
+			$chart_id,
+			Visualizer_Plugin::CF_SETTINGS,
+			array(
+				'cssClassNames' => array( 'tableCell' => 'x" data-x="y' ),
+				'customcss'     => array( 'tableCell' => array( 'color' => '#000' ) ),
+			)
+		);
+
+		$data = Visualizer_Gutenberg_Block::get_instance()->get_visualizer_data( array( 'id' => $chart_id ) );
+		$this->assertArrayNotHasKey( 'cssClassNames', $data['visualizer-settings'] );
+		$this->assertSame( array( 'tableCell' => array( 'color' => '#000' ) ), $data['visualizer-settings']['customcss'] );
 	}
 }

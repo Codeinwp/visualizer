@@ -36,8 +36,11 @@ const COLOR_KEYWORDS = [
 	'springgreen', 'steelblue', 'tan', 'teal', 'thistle', 'tomato', 'turquoise', 'violet', 'wheat',
 	'white', 'whitesmoke', 'yellow', 'yellowgreen', 'transparent', 'currentcolor',
 ];
-// Hex, rgb()/rgba()/hsl()/hsla() as the colour pickers save them (same rules as the PHP side).
-const COLOR_FUNCTION_PATTERN = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\((?:[-+0-9.%\s,/]|deg|grad|rad|turn)+\))$/i;
+// Hex, rgb()/rgba()/hsl()/hsla() with three components and an optional alpha, as the colour pickers save them (same rules as the PHP side).
+const COLOR_PART = '[-+]?(?:\\d+|\\d*\\.\\d+)(?:e[-+]?\\d+)?(?:%|deg|grad|rad|turn)?';
+const COLOR_COMMAS = `${ COLOR_PART }\\s*,\\s*${ COLOR_PART }\\s*,\\s*${ COLOR_PART }(?:\\s*,\\s*${ COLOR_PART })?`;
+const COLOR_SPACES = `${ COLOR_PART }\\s+${ COLOR_PART }\\s+${ COLOR_PART }(?:\\s*/\\s*${ COLOR_PART })?`;
+const COLOR_FUNCTION_PATTERN = new RegExp( `^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\\(\\s*(?:${ COLOR_COMMAS }|${ COLOR_SPACES })\\s*\\))$`, 'i' );
 const isColor = ( value ) => COLOR_FUNCTION_PATTERN.test( value ) || COLOR_KEYWORDS.includes( value.toLowerCase() );
 // A number as the rotation field (an HTML number input) saves it, e.g. 45, -12.5, .5 or 1e2.
 const NUMBER_PATTERN = /^-?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?$/i;
