@@ -116,4 +116,147 @@ class Test_Visualizer_Sanitize_Settings extends WP_UnitTestCase {
 		$result = $this->sanitize( array( 'description' => "Line one\nLine two" ) );
 		$this->assertSame( "Line one\nLine two", $result['description'] );
 	}
+
+	/**
+	 * Class names are generated from customcss when a chart is rendered, so a posted list is not stored.
+	 */
+	public function test_posted_css_class_names_are_not_stored() {
+		$result = $this->sanitize(
+			array(
+				'cssClassNames' => array( 'tableCell' => 'x" data-x="y' ),
+				'title'         => 'T',
+			)
+		);
+		$this->assertArrayNotHasKey( 'cssClassNames', $result );
+		$this->assertSame( 'T', $result['title'] );
+	}
+
+	/**
+	 * Custom CSS entries outside the sidebar's properties and value formats are not stored.
+	 */
+	public function test_custom_css_entries_outside_the_supported_format_are_not_stored() {
+		$result = $this->sanitize(
+			array(
+				'customcss' => array(
+					'tableCell'    => array(
+						'color'            => 'red} body{border:1px solid red} .x{color:red',
+						'background-color' => 'url(https://example.org/a.png)',
+						'outline'          => '1px solid red',
+						'transform'        => '45deg; color: red',
+					),
+					'evenTableRow' => array(
+						'color:red} body{x' => 'green',
+					),
+					'odd Row{'     => array( 'color' => '#ff0000' ),
+					'headerRow'    => 'not-an-array',
+				),
+			)
+		);
+		$this->assertSame( array(), $result['customcss'] );
+	}
+
+	/**
+	 * Values the colour pickers and the rotation field save are stored unchanged.
+	 */
+	public function test_custom_css_values_from_the_sidebar_are_stored() {
+		$customcss = array(
+			'headerRow'         => array(
+				'background-color' => '#ff0000',
+				'color'            => '#fff',
+				'transform'        => '45',
+			),
+			'oddTableRow'       => array(
+				'background-color' => 'rgba(1, 2, 3, 0.5)',
+				'color'            => '#ff000080',
+				'transform'        => '-90',
+			),
+			'evenTableRow'      => array(
+				'background-color' => 'hsla(120deg, 50%, 50%, 0.3)',
+				'color'            => 'rgb(10 20 30 / 50%)',
+				'transform'        => '',
+			),
+			'tableCell'         => array(
+				'background-color' => 'transparent',
+				'color'            => 'red',
+				'transform'        => '12.5',
+			),
+			'hoverTableRow'     => array(
+				'color'     => '#abc',
+				'transform' => '1e2',
+			),
+			'selectedTableRow'  => array(
+				'transform' => '.5',
+			),
+			'selectedTableItem' => array(
+				'background-color' => '',
+				'color'            => '',
+				'transform'        => '',
+			),
+		);
+		$result    = $this->sanitize( array( 'customcss' => $customcss ) );
+		$this->assertSame( $customcss, $result['customcss'] );
+	}
+
+	/**
+	 * Table settings written by the free and Pro sidebars are still stored.
+	 */
+	public function test_table_sidebar_settings_are_stored() {
+		$settings = array(
+			'paging_bool'       => 'true',
+			'pageLength_int'    => '25',
+			'pagingType'        => 'full_numbers',
+			'scrollY_int'       => '300',
+			'scrollX'           => 'true',
+			'ordering_bool'     => 'false',
+			'fixedHeader_bool'  => 'true',
+			'responsive_bool'   => 'true',
+			'searching_bool'    => 'true',
+			'lengthChange_bool' => 'true',
+			'select_style'      => 'multi',
+			'select_items'      => 'cell',
+			'select_info_bool'  => 'true',
+			'lazy_load_chart'   => 'yes',
+			'actions'           => array( 'print', 'csv' ),
+		);
+		$this->assertSame( $settings, $this->sanitize( $settings ) );
+	}
+
+	/**
+	 * The upsert-chart ability stores options with the same rules as the settings form.
+	 */
+	public function test_upsert_chart_ability_applies_the_same_rules() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$chart_id = self::factory()->post->create(
+			array(
+				'post_type'   => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status' => 'publish',
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'tabular' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'DataTable' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, array() );
+
+		$abilities = new Visualizer_Module_Abilities( Visualizer_Plugin::instance() );
+		$result    = $abilities->executeUpsertChart(
+			array(
+				'chart_id' => $chart_id,
+				'options'  => array(
+					'paging_bool'   => 'true',
+					'cssClassNames' => array( 'tableCell' => 'x" data-x="y' ),
+					'customcss'     => array(
+						'tableCell' => array(
+							'color'            => '#ff0000',
+							'background-color' => 'red} body{x',
+						),
+					),
+				),
+			)
+		);
+		$this->assertNotWPError( $result );
+
+		$stored = get_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, true );
+		$this->assertSame( 'true', $stored['paging_bool'] );
+		$this->assertArrayNotHasKey( 'cssClassNames', $stored );
+		$this->assertSame( array( 'tableCell' => array( 'color' => '#ff0000' ) ), $stored['customcss'] );
+	}
 }

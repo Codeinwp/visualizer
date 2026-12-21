@@ -12,6 +12,36 @@ const {
 	createRef
 } = wp.element;
 
+// Hex, rgb()/rgba()/hsl()/hsla() as the colour pickers save them, or a colour keyword (same rules as the PHP side).
+const COLOR_PATTERN = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\((?:[-+0-9.%\s,/]|deg|grad|rad|turn)+\)|[a-z]{1,30})$/i;
+// A number as the rotation field (an HTML number input) saves it, e.g. 45, -12.5, .5 or 1e2.
+const NUMBER_PATTERN = /^-?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?$/i;
+
+/**
+ * Build the declarations for one customcss element, keeping only well-formed values.
+ *
+ * @param {{color?: string, 'background-color'?: string, transform?: (string|number)}} element The customcss element.
+ * @return {string} CSS declarations.
+ */
+const cssDeclarations = ( element ) => {
+	const valueOf = ( value, pattern ) => {
+		if ( 'string' !== typeof value && 'number' !== typeof value ) {
+			return '';
+		}
+		value = String( value ).trim();
+		return pattern.test( value ) ? value : '';
+	};
+	const color = valueOf( element.color, COLOR_PATTERN );
+	const background = valueOf( element['background-color'], COLOR_PATTERN );
+	const transform = valueOf( element.transform, NUMBER_PATTERN );
+
+	return `
+								${ color ? `color: ${ color } !important;` : '' }
+								${ background ? `background-color: ${ background } !important;` : '' }
+								${ transform ? `transform: rotate( ${ transform }deg ) !important;` : '' }
+	`;
+};
+
 class DataTables extends Component {
 	constructor() {
 		super( ...arguments );
@@ -104,7 +134,13 @@ class DataTables extends Component {
 			select: false,
 			lengthChange: false,
 			bFilter: false,
-			bInfo: false
+			bInfo: false,
+
+			// DataTables 2 does not add odd / even classes, which the customcss row rules target.
+			rowCallback: ( row, rowData, displayNum ) => {
+				row.classList.remove( 'odd', 'even' );
+				row.classList.add( 0 === displayNum % 2 ? 'odd' : 'even' );
+			}
 		});
 
 		// Responsive starts from a handler on the global document, which a table in the editor iframe never reaches.
@@ -175,28 +211,16 @@ class DataTables extends Component {
 				{ settings.customcss && (
 					<style>
 						{ settings.customcss.oddTableRow && (
-							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr.odd {
-								${ settings.customcss.oddTableRow.color ?  `color: ${ settings.customcss.oddTableRow.color } !important;` : '' }
-								${ settings.customcss.oddTableRow['background-color'] ?  `background-color: ${ settings.customcss.oddTableRow['background-color'] } !important;` : '' }
-								${ settings.customcss.oddTableRow.transform ?  `transform: rotate( ${ settings.customcss.oddTableRow.transform }deg ) !important;` : '' }
-							}`
+							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr.odd {${ cssDeclarations( settings.customcss.oddTableRow ) }}`
 						)}
 
 						{ settings.customcss.evenTableRow && (
-							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr.even {
-								${ settings.customcss.evenTableRow.color ?  `color: ${ settings.customcss.evenTableRow.color } !important;` : '' }
-								${ settings.customcss.evenTableRow['background-color'] ?  `background-color: ${ settings.customcss.evenTableRow['background-color'] } !important;` : '' }
-								${ settings.customcss.evenTableRow.transform ?  `transform: rotate( ${ settings.customcss.evenTableRow.transform }deg ) !important;` : '' }
-							}`
+							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr.even {${ cssDeclarations( settings.customcss.evenTableRow ) }}`
 						)}
 
 						{ settings.customcss.tableCell && (
 							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr td,
-							#dataTable-instances-${ this.props.id }-${ this.uniqueId }_wrapper tr th {
-								${ settings.customcss.tableCell.color ?  `color: ${ settings.customcss.tableCell.color } !important;` : '' }
-								${ settings.customcss.tableCell['background-color'] ?  `background-color: ${ settings.customcss.tableCell['background-color'] } !important;` : '' }
-								${ settings.customcss.tableCell.transform ?  `transform: rotate( ${ settings.customcss.tableCell.transform }deg ) !important;` : '' }
-							}`
+							#dataTable-instances-${ this.props.id }-${ this.uniqueId }_wrapper tr th {${ cssDeclarations( settings.customcss.tableCell ) }}`
 						)}
 					</style>
 				) }

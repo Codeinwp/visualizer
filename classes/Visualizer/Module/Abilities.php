@@ -684,7 +684,7 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 				return new WP_Error( 'visualizer_invalid_options', __( 'options must be an object.', 'visualizer' ) );
 			}
 			// Same sanitization as the settings form (Visualizer_Module_Chart::sanitizeSettings()).
-			$options = map_deep( $input['options'], 'sanitize_textarea_field' );
+			$options = self::sanitize_settings_input( $input['options'] );
 			unset( $options['chart-img'] );
 		}
 

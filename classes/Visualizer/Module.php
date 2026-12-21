@@ -30,6 +30,13 @@
 class Visualizer_Module {
 
 	/**
+	 * The CSS properties the chart sidebars offer for customcss.
+	 *
+	 * @var string[]
+	 */
+	const CSS_PROPERTIES = array( 'color', 'background-color', 'transform' );
+
+	/**
 	 * The instance of wpdb class.
 	 *
 	 * @since 1.0.0
@@ -641,8 +648,13 @@ class Visualizer_Module {
 
 		$classes    = array();
 		$css        = '<style type="text/css" name="visualizer-custom-css" id="customcss-' . $id . '">';
+
+		// Class names are generated here from customcss only; a stored list is never used.
+		if ( isset( $settings['cssClassNames'] ) ) {
+			unset( $settings['cssClassNames'] );
+		}
 		if ( ! empty( $settings['customcss'] ) ) {
-			foreach ( $settings['customcss'] as $name => $element ) {
+			foreach ( self::sanitize_custom_css( $settings['customcss'] ) as $name => $element ) {
 				$attributes = array();
 				foreach ( $element as $property => $value ) {
 					$attributes[]   = $this->handle_css_property( $property, $value );
@@ -654,7 +666,9 @@ class Visualizer_Module {
 					$classes[ $name ] = $class_name;
 				}
 			}
-			$settings['cssClassNames']  = $classes;
+			if ( ! empty( $classes ) ) {
+				$settings['cssClassNames']  = $classes;
+			}
 		}
 
 		$img_path = VISUALIZER_ABSURL . 'images';
@@ -671,20 +685,96 @@ class Visualizer_Module {
 	 * Handles CSS properties that might need special syntax.
 	 *
 	 * @access private
-	 * @param string $property The name of the css property.
-	 * @param string $value The value of the css property.
+	 * @param string           $property The name of the css property.
+	 * @param string|int|float $value The value of the css property.
+	 * @return string
 	 */
 	private function handle_css_property( $property, $value ) {
-		if ( empty( $property ) || empty( $value ) ) {
+		if ( empty( $property ) || '' === $value || ! self::is_valid_css_value( $property, $value ) ) {
 			return '';
 		}
 
+		$value = trim( (string) $value );
 		switch ( $property ) {
 			case 'transform':
 				$value  = 'rotate(' . $value . 'deg)';
 				break;
 		}
 		return $property . ': ' . $value;
+	}
+
+	/**
+	 * Keeps only the customcss entries the chart sidebars write: element names made of
+	 * class characters, the color, background-color and transform properties, and
+	 * values in a colour format (or a number for transform). Empty values are kept.
+	 *
+	 * @param mixed $customcss The customcss setting.
+	 * @return array<string, array<string, string|int|float>>
+	 */
+	public static function sanitize_custom_css( $customcss ) {
+		$clean = array();
+		if ( ! is_array( $customcss ) ) {
+			return $clean;
+		}
+		foreach ( $customcss as $name => $element ) {
+			if ( ! is_string( $name ) || ! preg_match( '/^[A-Za-z0-9_-]+$/', $name ) || ! is_array( $element ) ) {
+				continue;
+			}
+			$properties = array();
+			foreach ( $element as $property => $value ) {
+				if ( ! in_array( $property, self::CSS_PROPERTIES, true ) || ! ( is_string( $value ) || is_int( $value ) || is_float( $value ) ) ) {
+					continue;
+				}
+				if ( '' === $value || self::is_valid_css_value( $property, $value ) ) {
+					$properties[ $property ] = $value;
+				}
+			}
+			if ( ! empty( $properties ) ) {
+				$clean[ $name ] = $properties;
+			}
+		}
+		return $clean;
+	}
+
+	/**
+	 * Whether a customcss value has the format its property expects.
+	 *
+	 * @param string $property The CSS property.
+	 * @param mixed  $value    The value.
+	 * @return bool
+	 */
+	private static function is_valid_css_value( $property, $value ) {
+		if ( ! is_string( $value ) && ! is_int( $value ) && ! is_float( $value ) ) {
+			return false;
+		}
+		$value = trim( (string) $value );
+		if ( 'transform' === $property ) {
+			// A number as the rotation field (an HTML number input) saves it, e.g. 45, -12.5, .5 or 1e2.
+			return (bool) preg_match( '/^-?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?$/i', $value );
+		}
+		if ( ! in_array( $property, self::CSS_PROPERTIES, true ) ) {
+			return false;
+		}
+		// Hex, rgb()/rgba()/hsl()/hsla() as the colour pickers save them, or a colour keyword.
+		return (bool) preg_match( '/^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\((?:[-+0-9.%\s,\/]|deg|grad|rad|turn)+\)|[a-z]{1,30})$/i', $value );
+	}
+
+	/**
+	 * Sanitizes chart settings received from a settings form or the upsert-chart ability.
+	 *
+	 * Strips tags from every value, drops the generated cssClassNames list and keeps
+	 * only well-formed customcss entries.
+	 *
+	 * @param array<string, mixed> $settings The received settings.
+	 * @return array<string, mixed>
+	 */
+	public static function sanitize_settings_input( array $settings ) {
+		$settings = map_deep( $settings, 'sanitize_textarea_field' );
+		unset( $settings['cssClassNames'] );
+		if ( array_key_exists( 'customcss', $settings ) ) {
+			$settings['customcss'] = self::sanitize_custom_css( $settings['customcss'] );
+		}
+		return $settings;
 	}
 
 	/**
