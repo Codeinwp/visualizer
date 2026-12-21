@@ -133,6 +133,8 @@ ORDER BY YEAR(post_date) DESC, MONTH(post_date) DESC;';
 			<thead>
 				<tr>
 		<?php
+		// Headers and cells arrive filtered by Visualizer_Module::sanitize_chart_data() (wp_kses_post()).
+		// They are printed as that filtered HTML on purpose, so formatting in the data shows in the preview.
 		foreach ( $headers as $header ) {
 			echo '<th>' . $header['label'] . '</th>';
 		}
@@ -520,6 +522,8 @@ ORDER BY YEAR(post_date) DESC, MONTH(post_date) DESC;';
 				if ( $editable_data ) {
 					echo '<td><input type="text" name="data' . $index++ . '[]" value="' . esc_attr( stripslashes( $value ) ) . '"></td>';
 				} else {
+					// The value arrives filtered by Visualizer_Module::sanitize_chart_data() (wp_kses_post()) and is
+					// printed as that filtered HTML on purpose, so formatting in the data shows in the preview.
 					echo '<td>' . ( is_array( $value ) ? __( 'Invalid Data', 'visualizer' ) : $value ) . '</td>';
 				}
 			}
