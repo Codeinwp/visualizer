@@ -284,6 +284,11 @@ class Test_Visualizer_Editor_Output_Encoding extends WP_Ajax_UnitTestCase {
 					'label' => self::MARKUP,
 					'type'  => 'number' . self::MARKUP,
 				),
+				array(
+					// The imports store a typed "a < b & c" label this way.
+					'label' => sanitize_text_field( wp_strip_all_tags( 'a < b & c' ) ),
+					'type'  => 'number',
+				),
 			)
 		);
 		$xpath = $this->parse( $html );
@@ -291,13 +296,16 @@ class Test_Visualizer_Editor_Output_Encoding extends WP_Ajax_UnitTestCase {
 		$this->assertNothingInjected( $xpath );
 
 		$index = $xpath->query( '//select[@name="controls[filterColumnIndex]"]/option' );
-		$this->assertSame( 3, $index->length );
+		$this->assertSame( 4, $index->length );
 		$this->assertStringContainsString( 'Number' . self::MARKUP, $index->item( 2 )->textContent );
 
 		$label = $xpath->query( '//select[@name="controls[filterColumnLabel]"]/option' );
-		$this->assertSame( 3, $label->length );
+		$this->assertSame( 4, $label->length );
 		$this->assertSame( self::MARKUP, $label->item( 2 )->getAttribute( 'value' ) );
 		$this->assertSame( self::MARKUP, $label->item( 2 )->textContent );
+		// A stored entity shows once, not encoded again.
+		$this->assertSame( 'a < b & c', $label->item( 3 )->getAttribute( 'value' ) );
+		$this->assertSame( 'a < b & c', $label->item( 3 )->textContent );
 	}
 
 	/**
@@ -339,34 +347,6 @@ class Test_Visualizer_Editor_Output_Encoding extends WP_Ajax_UnitTestCase {
 
 		$this->assertSame( $typed, $xpath->query( '//textarea[@name="description"]' )->item( 0 )->textContent );
 		$this->assertSame( $typed, $xpath->query( '//textarea[@name="manual"]' )->item( 0 )->textContent );
-	}
-
-	/**
-	 * The filter selects show imported labels as their source text.
-	 */
-	public function test_filter_column_selects_show_imported_labels() {
-		// The imports store a label this way.
-		$label = sanitize_text_field( wp_strip_all_tags( 'a < b & c' ) );
-
-		$xpath = $this->parse(
-			$this->render_line_sidebar(
-				array(),
-				array(
-					array(
-						'label' => 'Month',
-						'type'  => 'string',
-					),
-					array(
-						'label' => $label,
-						'type'  => 'number',
-					),
-				)
-			)
-		);
-
-		$option = $xpath->query( '//select[@name="controls[filterColumnLabel]"]/option' )->item( 2 );
-		$this->assertSame( 'a < b & c', $option->textContent );
-		$this->assertSame( 'a < b & c', $option->getAttribute( 'value' ) );
 	}
 
 	/**
