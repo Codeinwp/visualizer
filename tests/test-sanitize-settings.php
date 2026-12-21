@@ -144,6 +144,9 @@ class Test_Visualizer_Sanitize_Settings extends WP_UnitTestCase {
 						'outline'          => '1px solid red',
 						'transform'        => '45deg; color: red',
 					),
+					'hoverTableRow' => array(
+						'color' => 'notacolor',
+					),
 					'evenTableRow' => array(
 						'color:red} body{x' => 'green',
 					),
@@ -185,6 +188,7 @@ class Test_Visualizer_Sanitize_Settings extends WP_UnitTestCase {
 				'transform' => '1e2',
 			),
 			'selectedTableRow'  => array(
+				'color'     => 'currentColor',
 				'transform' => '.5',
 			),
 			'selectedTableItem' => array(
@@ -193,7 +197,10 @@ class Test_Visualizer_Sanitize_Settings extends WP_UnitTestCase {
 				'transform'        => '',
 			),
 		);
-		$result    = $this->sanitize( array( 'customcss' => $customcss ) );
+		$posted                         = $customcss;
+		$posted['tableCell']['outline'] = '1px solid red';
+		$posted['caption']              = array( 'color' => 'notacolor' );
+		$result                         = $this->sanitize( array( 'customcss' => $posted ) );
 		$this->assertSame( $customcss, $result['customcss'] );
 	}
 
@@ -218,7 +225,9 @@ class Test_Visualizer_Sanitize_Settings extends WP_UnitTestCase {
 			'lazy_load_chart'   => 'yes',
 			'actions'           => array( 'print', 'csv' ),
 		);
-		$this->assertSame( $settings, $this->sanitize( $settings ) );
+		$posted                  = $settings;
+		$posted['cssClassNames'] = array( 'tableCell' => 'visualizer-7tableCell' );
+		$this->assertSame( $settings, $this->sanitize( $posted ) );
 	}
 
 	/**
@@ -250,6 +259,48 @@ class Test_Visualizer_Sanitize_Settings extends WP_UnitTestCase {
 						),
 					),
 				),
+			)
+		);
+		$this->assertNotWPError( $result );
+
+		$stored = get_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, true );
+		$this->assertSame( 'true', $stored['paging_bool'] );
+		$this->assertArrayNotHasKey( 'cssClassNames', $stored );
+		$this->assertSame( array( 'tableCell' => array( 'color' => '#ff0000' ) ), $stored['customcss'] );
+	}
+
+	/**
+	 * An upsert-chart update that omits customcss also cleans what an earlier save stored.
+	 */
+	public function test_upsert_chart_update_cleans_stored_css_settings() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$chart_id = self::factory()->post->create(
+			array(
+				'post_type'   => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status' => 'publish',
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'tabular' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'DataTable' );
+		update_post_meta(
+			$chart_id,
+			Visualizer_Plugin::CF_SETTINGS,
+			array(
+				'cssClassNames' => array( 'tableCell' => 'x" data-x="y' ),
+				'customcss'     => array(
+					'tableCell' => array(
+						'color'            => '#ff0000',
+						'background-color' => 'red} body{x',
+					),
+				),
+			)
+		);
+
+		$abilities = new Visualizer_Module_Abilities( Visualizer_Plugin::instance() );
+		$result    = $abilities->executeUpsertChart(
+			array(
+				'chart_id' => $chart_id,
+				'options'  => array( 'paging_bool' => 'true' ),
 			)
 		);
 		$this->assertNotWPError( $result );

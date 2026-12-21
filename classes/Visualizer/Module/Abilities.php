@@ -750,7 +750,8 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 		if ( ! is_array( $settings ) ) {
 			$settings = array();
 		}
-		$settings = array_merge( $settings, $options );
+		// Also drops a class name list or malformed customcss an earlier save stored.
+		$settings = self::remove_invalid_css_settings( array_merge( $settings, $options ) );
 
 		$post_update = array( 'ID' => $chart->ID );
 		if ( isset( $input['title'] ) && '' !== trim( (string) $input['title'] ) ) {

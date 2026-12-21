@@ -50,7 +50,9 @@ class Test_Visualizer_Custom_Css extends WP_UnitTestCase {
 						'color'            => '#ff0000',
 						'background-color' => 'rgba(1, 2, 3, 0.5)',
 						'transform'        => '45',
+						'outline'          => '1px solid red',
 					),
+					'evenTableRow' => array( 'color' => 'notacolor' ),
 					'oddTableRow' => array(
 						'color'            => '',
 						'background-color' => 'hsl(120deg 50% 50%)',
@@ -84,6 +86,7 @@ class Test_Visualizer_Custom_Css extends WP_UnitTestCase {
 				'customcss' => array(
 					'tableCell' => array( 'transform' => '1e2' ),
 					'headerRow' => array( 'transform' => 45 ),
+					'hoverTableRow' => array( 'transform' => '1e2deg' ),
 				),
 			)
 		);
@@ -145,6 +148,7 @@ class Test_Visualizer_Custom_Css extends WP_UnitTestCase {
 			'rotation that is not a number' => array( array( 'tableCell' => array( 'transform' => '45deg); color: red' ) ) ),
 			'bad hex length'             => array( array( 'tableCell' => array( 'color' => '#12345' ) ) ),
 			'rotation with a unit'       => array( array( 'tableCell' => array( 'transform' => '1e2deg' ) ) ),
+			'word that is not a colour'  => array( array( 'tableCell' => array( 'color' => 'notacolor' ) ) ),
 		);
 	}
 }

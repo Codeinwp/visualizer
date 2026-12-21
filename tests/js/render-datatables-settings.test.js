@@ -146,7 +146,9 @@ describe( 'DataTables nested settings', () => {
 			lengthChange_bool: 'true',
 			select_style: 'multi',
 			select_items: 'cell',
+			language: { url: 'https://example.org/l.json' },
 		} );
+		assert.equal( capturedSettings.language, undefined );
 		assert.equal( capturedSettings.paging, true );
 		assert.equal( capturedSettings.pageLength, 25 );
 		assert.equal( capturedSettings.pagingType, 'full_numbers' );
@@ -178,7 +180,8 @@ describe( 'DataTables nested settings', () => {
 	} );
 
 	it( 'keeps an empty page length at one row, as before', () => {
-		renderWithSettings( { pageLength_int: '' } );
+		renderWithSettings( { pageLength_int: '', language: { url: 'https://example.org/l.json' }, } );
+		assert.equal( capturedSettings.language, undefined );
 		assert.equal( capturedSettings.pageLength, 1 );
 	} );
 
@@ -218,10 +221,14 @@ describe( 'DataTables nested settings', () => {
 
 	it( 'still applies number formats from the column settings', () => {
 		renderWithSettings(
-			{ series: [ { format: { thousands: ',', decimal: '.', precision: '2', prefix: '$', suffix: '' } } ] },
+			{
+				series: [ { format: { thousands: ',', decimal: '.', precision: '2', prefix: '$', suffix: '' } } ],
+				language: { url: 'https://example.org/l.json' },
+			},
 			[ { label: 'Amount', type: 'number' } ],
 			[ [ 1234 ] ]
 		);
+		assert.equal( capturedSettings.language, undefined );
 		assert.deepEqual( numberArgs, [ ',', '.', '2', '$', '' ] );
 	} );
 
@@ -241,7 +248,8 @@ describe( 'DataTables nested settings', () => {
 	} );
 
 	it( 'adds no row callback without row classes', () => {
-		renderWithSettings( {} );
+		renderWithSettings( { language: { url: 'https://example.org/l.json' }, } );
+		assert.equal( capturedSettings.language, undefined );
 		assert.equal( capturedSettings.rowCallback, undefined );
 	} );
 } );

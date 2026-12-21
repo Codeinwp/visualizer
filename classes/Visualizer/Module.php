@@ -37,6 +37,35 @@ class Visualizer_Module {
 	const CSS_PROPERTIES = array( 'color', 'background-color', 'transform' );
 
 	/**
+	 * The CSS colour keywords accepted in customcss: the named colours, transparent and currentcolor.
+	 *
+	 * @var string[]
+	 */
+	const COLOR_KEYWORDS = array(
+		'aliceblue', 'antiquewhite', 'aqua', 'aquamarine', 'azure', 'beige', 'bisque', 'black',
+		'blanchedalmond', 'blue', 'blueviolet', 'brown', 'burlywood', 'cadetblue', 'chartreuse',
+		'chocolate', 'coral', 'cornflowerblue', 'cornsilk', 'crimson', 'cyan', 'darkblue', 'darkcyan',
+		'darkgoldenrod', 'darkgray', 'darkgreen', 'darkgrey', 'darkkhaki', 'darkmagenta', 'darkolivegreen',
+		'darkorange', 'darkorchid', 'darkred', 'darksalmon', 'darkseagreen', 'darkslateblue',
+		'darkslategray', 'darkslategrey', 'darkturquoise', 'darkviolet', 'deeppink', 'deepskyblue',
+		'dimgray', 'dimgrey', 'dodgerblue', 'firebrick', 'floralwhite', 'forestgreen', 'fuchsia',
+		'gainsboro', 'ghostwhite', 'gold', 'goldenrod', 'gray', 'green', 'greenyellow', 'grey', 'honeydew',
+		'hotpink', 'indianred', 'indigo', 'ivory', 'khaki', 'lavender', 'lavenderblush', 'lawngreen',
+		'lemonchiffon', 'lightblue', 'lightcoral', 'lightcyan', 'lightgoldenrodyellow', 'lightgray',
+		'lightgreen', 'lightgrey', 'lightpink', 'lightsalmon', 'lightseagreen', 'lightskyblue',
+		'lightslategray', 'lightslategrey', 'lightsteelblue', 'lightyellow', 'lime', 'limegreen', 'linen',
+		'magenta', 'maroon', 'mediumaquamarine', 'mediumblue', 'mediumorchid', 'mediumpurple',
+		'mediumseagreen', 'mediumslateblue', 'mediumspringgreen', 'mediumturquoise', 'mediumvioletred',
+		'midnightblue', 'mintcream', 'mistyrose', 'moccasin', 'navajowhite', 'navy', 'oldlace', 'olive',
+		'olivedrab', 'orange', 'orangered', 'orchid', 'palegoldenrod', 'palegreen', 'paleturquoise',
+		'palevioletred', 'papayawhip', 'peachpuff', 'peru', 'pink', 'plum', 'powderblue', 'purple',
+		'rebeccapurple', 'red', 'rosybrown', 'royalblue', 'saddlebrown', 'salmon', 'sandybrown', 'seagreen',
+		'seashell', 'sienna', 'silver', 'skyblue', 'slateblue', 'slategray', 'slategrey', 'snow',
+		'springgreen', 'steelblue', 'tan', 'teal', 'thistle', 'tomato', 'turquoise', 'violet', 'wheat',
+		'white', 'whitesmoke', 'yellow', 'yellowgreen', 'transparent', 'currentcolor',
+	);
+
+	/**
 	 * The instance of wpdb class.
 	 *
 	 * @since 1.0.0
@@ -690,7 +719,7 @@ class Visualizer_Module {
 	 * @return string
 	 */
 	private function handle_css_property( $property, $value ) {
-		if ( empty( $property ) || '' === $value || ! self::is_valid_css_value( $property, $value ) ) {
+		if ( empty( $property ) || '' === $value ) {
 			return '';
 		}
 
@@ -739,24 +768,19 @@ class Visualizer_Module {
 	/**
 	 * Whether a customcss value has the format its property expects.
 	 *
-	 * @param string $property The CSS property.
-	 * @param mixed  $value    The value.
+	 * @param string           $property A property from CSS_PROPERTIES.
+	 * @param string|int|float $value    The value.
 	 * @return bool
 	 */
 	private static function is_valid_css_value( $property, $value ) {
-		if ( ! is_string( $value ) && ! is_int( $value ) && ! is_float( $value ) ) {
-			return false;
-		}
 		$value = trim( (string) $value );
 		if ( 'transform' === $property ) {
 			// A number as the rotation field (an HTML number input) saves it, e.g. 45, -12.5, .5 or 1e2.
 			return (bool) preg_match( '/^-?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?$/i', $value );
 		}
-		if ( ! in_array( $property, self::CSS_PROPERTIES, true ) ) {
-			return false;
-		}
 		// Hex, rgb()/rgba()/hsl()/hsla() as the colour pickers save them, or a colour keyword.
-		return (bool) preg_match( '/^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\((?:[-+0-9.%\s,\/]|deg|grad|rad|turn)+\)|[a-z]{1,30})$/i', $value );
+		return (bool) preg_match( '/^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\((?:[-+0-9.%\s,\/]|deg|grad|rad|turn)+\))$/i', $value )
+			|| in_array( strtolower( $value ), self::COLOR_KEYWORDS, true );
 	}
 
 	/**
@@ -769,7 +793,16 @@ class Visualizer_Module {
 	 * @return array<string, mixed>
 	 */
 	public static function sanitize_settings_input( array $settings ) {
-		$settings = map_deep( $settings, 'sanitize_textarea_field' );
+		return self::remove_invalid_css_settings( map_deep( $settings, 'sanitize_textarea_field' ) );
+	}
+
+	/**
+	 * Drops the generated cssClassNames list and keeps only well-formed customcss entries.
+	 *
+	 * @param array<string, mixed> $settings Chart settings.
+	 * @return array<string, mixed>
+	 */
+	public static function remove_invalid_css_settings( array $settings ) {
 		unset( $settings['cssClassNames'] );
 		if ( array_key_exists( 'customcss', $settings ) ) {
 			$settings['customcss'] = self::sanitize_custom_css( $settings['customcss'] );

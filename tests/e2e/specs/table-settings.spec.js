@@ -191,4 +191,23 @@ test.describe( 'Table chart settings', () => {
 		await expect( preview.locator( 'table.dataTable tbody tr' ).first() ).toHaveCSS( 'background-color', 'rgb(0, 255, 0)' );
 		await expect( preview.locator( 'table.dataTable tbody tr' ).nth( 1 ) ).not.toHaveCSS( 'background-color', 'rgb(0, 255, 0)' );
 	} );
+
+	test( 'block preview applies the header colour', async ( { admin, editor, requestUtils } ) => {
+		const chartId = await createTableChart( requestUtils, 'Table header chart', {
+			customcss: {
+				headerRow: { color: '', 'background-color': '#00ff00', transform: '' },
+			},
+		} );
+		created.charts.push( chartId );
+
+		await admin.createNewPost();
+		await editor.insertBlock( { name: 'visualizer/chart' } );
+		await editor.canvas.locator( 'div' ).filter( { hasText: /^Display an existing chart$/ } ).click();
+
+		const preview = editor.canvas.locator( '.visualizer-settings__charts-single' ).filter( {
+			has: editor.canvas.locator( '.visualizer-settings__charts-title', { hasText: new RegExp( `^#${ chartId }$` ) } ),
+		} );
+		await expect( preview.locator( 'table.dataTable tbody tr' ).first() ).toBeVisible();
+		await expect( preview.locator( 'thead tr' ).first() ).toHaveCSS( 'background-color', 'rgb(0, 255, 0)' );
+	} );
 } );

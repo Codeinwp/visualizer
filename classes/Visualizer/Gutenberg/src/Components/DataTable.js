@@ -12,8 +12,33 @@ const {
 	createRef
 } = wp.element;
 
-// Hex, rgb()/rgba()/hsl()/hsla() as the colour pickers save them, or a colour keyword (same rules as the PHP side).
-const COLOR_PATTERN = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\((?:[-+0-9.%\s,/]|deg|grad|rad|turn)+\)|[a-z]{1,30})$/i;
+// CSS colour keywords: the named colours, transparent and currentcolor (same list as the PHP side).
+const COLOR_KEYWORDS = [
+	'aliceblue', 'antiquewhite', 'aqua', 'aquamarine', 'azure', 'beige', 'bisque', 'black',
+	'blanchedalmond', 'blue', 'blueviolet', 'brown', 'burlywood', 'cadetblue', 'chartreuse',
+	'chocolate', 'coral', 'cornflowerblue', 'cornsilk', 'crimson', 'cyan', 'darkblue', 'darkcyan',
+	'darkgoldenrod', 'darkgray', 'darkgreen', 'darkgrey', 'darkkhaki', 'darkmagenta', 'darkolivegreen',
+	'darkorange', 'darkorchid', 'darkred', 'darksalmon', 'darkseagreen', 'darkslateblue',
+	'darkslategray', 'darkslategrey', 'darkturquoise', 'darkviolet', 'deeppink', 'deepskyblue',
+	'dimgray', 'dimgrey', 'dodgerblue', 'firebrick', 'floralwhite', 'forestgreen', 'fuchsia',
+	'gainsboro', 'ghostwhite', 'gold', 'goldenrod', 'gray', 'green', 'greenyellow', 'grey', 'honeydew',
+	'hotpink', 'indianred', 'indigo', 'ivory', 'khaki', 'lavender', 'lavenderblush', 'lawngreen',
+	'lemonchiffon', 'lightblue', 'lightcoral', 'lightcyan', 'lightgoldenrodyellow', 'lightgray',
+	'lightgreen', 'lightgrey', 'lightpink', 'lightsalmon', 'lightseagreen', 'lightskyblue',
+	'lightslategray', 'lightslategrey', 'lightsteelblue', 'lightyellow', 'lime', 'limegreen', 'linen',
+	'magenta', 'maroon', 'mediumaquamarine', 'mediumblue', 'mediumorchid', 'mediumpurple',
+	'mediumseagreen', 'mediumslateblue', 'mediumspringgreen', 'mediumturquoise', 'mediumvioletred',
+	'midnightblue', 'mintcream', 'mistyrose', 'moccasin', 'navajowhite', 'navy', 'oldlace', 'olive',
+	'olivedrab', 'orange', 'orangered', 'orchid', 'palegoldenrod', 'palegreen', 'paleturquoise',
+	'palevioletred', 'papayawhip', 'peachpuff', 'peru', 'pink', 'plum', 'powderblue', 'purple',
+	'rebeccapurple', 'red', 'rosybrown', 'royalblue', 'saddlebrown', 'salmon', 'sandybrown', 'seagreen',
+	'seashell', 'sienna', 'silver', 'skyblue', 'slateblue', 'slategray', 'slategrey', 'snow',
+	'springgreen', 'steelblue', 'tan', 'teal', 'thistle', 'tomato', 'turquoise', 'violet', 'wheat',
+	'white', 'whitesmoke', 'yellow', 'yellowgreen', 'transparent', 'currentcolor',
+];
+// Hex, rgb()/rgba()/hsl()/hsla() as the colour pickers save them (same rules as the PHP side).
+const COLOR_FUNCTION_PATTERN = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\((?:[-+0-9.%\s,/]|deg|grad|rad|turn)+\))$/i;
+const isColor = ( value ) => COLOR_FUNCTION_PATTERN.test( value ) || COLOR_KEYWORDS.includes( value.toLowerCase() );
 // A number as the rotation field (an HTML number input) saves it, e.g. 45, -12.5, .5 or 1e2.
 const NUMBER_PATTERN = /^-?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?$/i;
 
@@ -24,16 +49,16 @@ const NUMBER_PATTERN = /^-?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?$/i;
  * @return {string} CSS declarations.
  */
 const cssDeclarations = ( element ) => {
-	const valueOf = ( value, pattern ) => {
+	const valueOf = ( value, isValid ) => {
 		if ( 'string' !== typeof value && 'number' !== typeof value ) {
 			return '';
 		}
 		value = String( value ).trim();
-		return pattern.test( value ) ? value : '';
+		return isValid( value ) ? value : '';
 	};
-	const color = valueOf( element.color, COLOR_PATTERN );
-	const background = valueOf( element['background-color'], COLOR_PATTERN );
-	const transform = valueOf( element.transform, NUMBER_PATTERN );
+	const color = valueOf( element.color, isColor );
+	const background = valueOf( element['background-color'], isColor );
+	const transform = valueOf( element.transform, ( value ) => NUMBER_PATTERN.test( value ) );
 
 	return `
 								${ color ? `color: ${ color } !important;` : '' }
@@ -221,6 +246,10 @@ class DataTables extends Component {
 						{ settings.customcss.tableCell && (
 							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr td,
 							#dataTable-instances-${ this.props.id }-${ this.uniqueId }_wrapper tr th {${ cssDeclarations( settings.customcss.tableCell ) }}`
+						)}
+
+						{ settings.customcss.headerRow && (
+							`#dataTable-instances-${ this.props.id }-${ this.uniqueId }_wrapper thead tr {${ cssDeclarations( settings.customcss.headerRow ) }}`
 						)}
 					</style>
 				) }

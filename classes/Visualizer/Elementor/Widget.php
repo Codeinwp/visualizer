@@ -438,21 +438,11 @@ class Visualizer_Elementor_Widget extends \Elementor\Widget_Base {
 		$classes = array();
 		$id      = 'visualizer-' . $chart_id;
 
-		foreach ( $settings['customcss'] as $name => $element ) {
-			if ( empty( $name ) || ! is_array( $element ) ) {
-				continue;
+		// Same element names and values as the inline CSS (Visualizer_Module::get_inline_custom_css()).
+		foreach ( Visualizer_Module::sanitize_custom_css( $settings['customcss'] ) as $name => $element ) {
+			if ( array() !== array_diff( $element, array( '' ) ) ) {
+				$classes[ $name ] = $id . $name;
 			}
-			$has_properties = false;
-			foreach ( $element as $property => $value ) {
-				if ( '' !== $property && '' !== $value && null !== $value ) {
-					$has_properties = true;
-					break;
-				}
-			}
-			if ( ! $has_properties ) {
-				continue;
-			}
-			$classes[ $name ] = $id . $name;
 		}
 
 		if ( ! empty( $classes ) ) {
