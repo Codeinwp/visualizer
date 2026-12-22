@@ -1,0 +1,305 @@
+<?php
+/**
+ * WordPress unit test plugin.
+ *
+ * @package     visualizer
+ * @subpackage  Tests
+ */
+
+/**
+ * Test that the WooCommerce report marker of a chart follows the rows that are stored for it.
+ */
+class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
+
+	/**
+	 * The address of this site in these tests, so no name has to be resolved.
+	 */
+	const SITE_URL = 'http://93.184.216.34';
+
+	/**
+	 * A WooCommerce report of this site.
+	 */
+	const REPORT_URL = 'http://93.184.216.34/wp-json/wc/v3/reports/sales';
+
+	/**
+	 * A JSON feed of another site.
+	 */
+	const FEED_URL = 'http://93.184.216.35/data.json';
+
+	/**
+	 * Whether the current user can view WooCommerce reports.
+	 *
+	 * @var bool
+	 */
+	private $can_view_reports = false;
+
+	/**
+	 * Answer every remote request with a JSON feed, and place this site at SITE_URL.
+	 */
+	public function set_up() {
+		parent::set_up();
+		$this->can_view_reports = false;
+		add_filter( 'pre_http_request', array( $this, 'answer_remote_request' ), 10, 3 );
+		add_filter( 'home_url', array( $this, 'site_url' ) );
+		add_filter( 'user_has_cap', array( $this, 'grant_report_access' ) );
+	}
+
+	/**
+	 * Remove the filters of set_up().
+	 */
+	public function tear_down() {
+		remove_filter( 'pre_http_request', array( $this, 'answer_remote_request' ), 10 );
+		remove_filter( 'home_url', array( $this, 'site_url' ) );
+		remove_filter( 'user_has_cap', array( $this, 'grant_report_access' ) );
+		parent::tear_down();
+	}
+
+	/**
+	 * Answer a remote request with a JSON feed.
+	 *
+	 * @param false|array<string, mixed>|WP_Error $preempt The short-circuit value.
+	 * @param array<string, mixed>                $args    The request arguments.
+	 * @param string                              $url     The request address.
+	 * @return array<string, mixed> The response.
+	 */
+	public function answer_remote_request( $preempt, $args, $url ) {
+		return array(
+			'headers'  => array(),
+			'cookies'  => array(),
+			'body'     => '[{"name":"A","total":1},{"name":"B","total":2}]',
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+		);
+	}
+
+	/**
+	 * The address of this site.
+	 *
+	 * @return string
+	 */
+	public function site_url() {
+		return self::SITE_URL;
+	}
+
+	/**
+	 * Grant view_woocommerce_reports while $can_view_reports is set.
+	 *
+	 * @param array<string, bool> $allcaps The capabilities of the user.
+	 * @return array<string, bool>
+	 */
+	public function grant_report_access( $allcaps ) {
+		if ( $this->can_view_reports ) {
+			$allcaps['view_woocommerce_reports'] = true;
+		}
+		return $allcaps;
+	}
+
+	/**
+	 * Create a JSON chart, with the report marker when $marked is set.
+	 *
+	 * @param bool $marked Whether the chart holds report rows.
+	 * @return int The chart ID.
+	 */
+	private function create_chart( $marked = false ) {
+		$chart_id = $this->factory->post->create(
+			array(
+				'post_type'    => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'  => 'publish',
+				'post_content' => serialize( array( array( 'A', 1 ) ) ),
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, 'Visualizer_Source_Json' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, self::FEED_URL );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_ROOT, 'root' );
+		update_post_meta(
+			$chart_id,
+			Visualizer_Plugin::CF_SERIES,
+			array(
+				array(
+					'label' => 'name',
+					'type'  => 'string',
+				),
+				array(
+					'label' => 'total',
+					'type'  => 'number',
+				),
+			)
+		);
+		if ( $marked ) {
+			update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+		}
+		return $chart_id;
+	}
+
+	/**
+	 * Log in as an administrator, who can view reports only when $can_view_reports is set.
+	 *
+	 * @param bool $can_view_reports Whether the user can view WooCommerce reports.
+	 * @return int The user ID.
+	 */
+	private function log_in( $can_view_reports ) {
+		$user_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user_id );
+		$this->can_view_reports = $can_view_reports;
+		return $user_id;
+	}
+
+	/**
+	 * Save the JSON source of a chart from the chart editor.
+	 *
+	 * @param int                   $chart_id The chart ID.
+	 * @param array<string, string> $fields   Form fields that differ from an import of FEED_URL.
+	 * @return void
+	 */
+	private function save_json_source( $chart_id, $fields = array() ) {
+		$_GET     = array(
+			'chart'    => $chart_id,
+			'security' => wp_create_nonce( Visualizer_Plugin::ACTION_JSON_SET_DATA . Visualizer_Plugin::VERSION ),
+		);
+		$_POST    = wp_slash(
+			array_merge(
+				array(
+					'url'    => self::FEED_URL,
+					'root'   => 'root',
+					'method' => 'GET',
+					'header' => array( 'name', 'total' ),
+					'type'   => array(
+						'name'  => 'string',
+						'total' => 'number',
+					),
+				),
+				$fields
+			)
+		);
+		$_REQUEST = array_merge( $_GET, $_POST );
+
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_JSON_SET_DATA );
+		} catch ( WPAjaxDieContinueException $e ) {
+			// Expected after the update page is printed.
+			unset( $e );
+		}
+	}
+
+	/**
+	 * Whether the chart carries the report marker.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return bool
+	 */
+	private function is_marked( $chart_id ) {
+		return (bool) get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+	}
+
+	/**
+	 * Importing a report in the chart editor marks the chart and records who saved it.
+	 *
+	 * @dataProvider report_imports
+	 * @param array<string, string> $fields The form fields of the import.
+	 */
+	public function test_editor_report_import_marks_chart( $fields ) {
+		$user_id  = $this->log_in( true );
+		$chart_id = $this->create_chart();
+
+		$this->save_json_source( $chart_id, $fields );
+
+		$this->assertTrue( $this->is_marked( $chart_id ) );
+		$this->assertSame( $user_id, (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
+	}
+
+	/**
+	 * Report imports of the chart editor.
+	 *
+	 * @return array<string, array{0: array<string, string>}>
+	 */
+	public function report_imports() {
+		return array(
+			'report chosen in the WooCommerce tab' => array( array( 'vz_woo_source' => 'sales' ) ),
+			'report address of this site'          => array( array( 'url' => self::REPORT_URL ) ),
+		);
+	}
+
+	/**
+	 * Importing other rows over a report unmarks the chart only for a user who can view reports.
+	 */
+	public function test_editor_feed_import_unmarks_chart_for_report_user() {
+		$this->log_in( false );
+		$chart_id = $this->create_chart( true );
+		$this->save_json_source( $chart_id );
+		$this->assertTrue( $this->is_marked( $chart_id ), 'A user who cannot view reports must not unmark the chart.' );
+
+		$this->log_in( true );
+		$this->save_json_source( $chart_id );
+		$this->assertFalse( $this->is_marked( $chart_id ) );
+	}
+
+	/**
+	 * Setting a report as the JSON source through the abilities API marks the chart, and setting a feed unmarks it.
+	 */
+	public function test_ability_json_source_follows_report_rows() {
+		$this->log_in( true );
+		$chart_id = $this->create_chart();
+		// The JSON source of the abilities API is a Pro feature.
+		add_filter( 'visualizer_is_pro', '__return_true' );
+		$module   = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Abilities::NAME );
+		$input    = array(
+			'chart_id' => $chart_id,
+			'source'   => 'json',
+			'mapping'  => array(
+				array(
+					'name' => 'total',
+					'type' => 'number',
+				),
+			),
+		);
+
+		$report = $module->executeSetDataSource( $input + array( 'url' => self::REPORT_URL ) );
+		$marked = $this->is_marked( $chart_id );
+		$feed   = $module->executeSetDataSource( $input + array( 'url' => self::FEED_URL ) );
+		remove_filter( 'visualizer_is_pro', '__return_true' );
+
+		$this->assertNotWPError( $report );
+		$this->assertNotWPError( $feed );
+		$this->assertTrue( $marked );
+		$this->assertFalse( $this->is_marked( $chart_id ) );
+	}
+
+	/**
+	 * Rows stored by the AI chart builder unmark a chart for a user who can view reports.
+	 */
+	public function test_ai_builder_rows_unmark_chart() {
+		$this->log_in( true );
+		$chart_id = $this->create_chart( true );
+		$source   = new Visualizer_Source_Csv( VISUALIZER_ABSPATH . '/samples/pie.csv' );
+		$source->fetch();
+
+		$module  = Visualizer_Plugin::instance()->getModule( Visualizer_Module_AIBuilder::NAME );
+		$persist = new ReflectionMethod( $module, '_persist' );
+		$persist->setAccessible( true );
+		$persist->invoke( $module, $chart_id, $source );
+
+		$this->assertFalse( $this->is_marked( $chart_id ) );
+	}
+
+	/**
+	 * Refreshing a report chosen in the WooCommerce tab marks a chart saved without the marker.
+	 */
+	public function test_refresh_of_report_marks_chart() {
+		$user_id  = $this->log_in( true );
+		$chart_id = $this->create_chart();
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, self::REPORT_URL );
+		$module = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Setup::NAME );
+
+		$module->refresh_db_for_chart( null, $chart_id, true );
+		$this->assertFalse( $this->is_marked( $chart_id ), 'A chart not saved from the WooCommerce tab stays as it is.' );
+
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, 'sales' );
+		$module->refresh_db_for_chart( null, $chart_id, true );
+
+		$this->assertCount( 2, unserialize( get_post_field( 'post_content', $chart_id ) ), 'The report rows must be stored.' );
+		$this->assertTrue( $this->is_marked( $chart_id ) );
+		$this->assertSame( $user_id, (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
+	}
+}

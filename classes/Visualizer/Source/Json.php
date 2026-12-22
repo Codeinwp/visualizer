@@ -527,6 +527,16 @@ class Visualizer_Source_Json extends Visualizer_Source {
 	}
 
 	/**
+	 * Tells whether this source reads a WooCommerce report of this site.
+	 *
+	 * @access public
+	 * @return bool
+	 */
+	public function isWooCommerceReport() {
+		return $this->is_woocommerce_request( $this->_url );
+	}
+
+	/**
 	 * Check if the URL is a WooCommerce endpoint request.
 	 *
 	 * @access private

@@ -338,6 +338,9 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			add_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, -1 );
 		}
 
+		// The marker follows the rows stored above, whether or not the report's schedule is saved.
+		self::store_woocommerce_report_marker( $chart->ID, ! empty( $params['vz_woo_source'] ) || $source->isWooCommerceReport() );
+
 		// delete other source specific parameters.
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_DB_QUERY );
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_DB_SCHEDULE );
