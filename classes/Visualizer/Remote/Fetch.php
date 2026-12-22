@@ -319,7 +319,7 @@ class Visualizer_Remote_Fetch {
 			return new WpOrg\Requests\Exception( $message, 'visualizer_remote_address' );
 		}
 		// WordPress before 6.2 bundles Requests 1.x under this name.
-		return new Requests_Exception( $message, 'visualizer_remote_address' ); // @phpstan-ignore-line
+		return new Requests_Exception( $message, 'visualizer_remote_address' ); // @phpstan-ignore class.notFound, return.type
 	}
 
 	/**

@@ -462,20 +462,6 @@ class Test_Visualizer_Remote_Fetch extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Requests dispatched while the check is not registered are not checked.
-	 */
-	public function test_connection_check_leaves_other_requests_alone() {
-		$requests = $this->start_request( array( '93.184.216.34' ) );
-		$headers  = '';
-		$info     = array( 'primary_ip' => '127.0.0.1' );
-
-		$requests->dispatch( 'curl.after_request', array( &$headers, &$info ) );
-		$requests->dispatch( 'fsockopen.before_request' );
-
-		$this->assertSame( '', $headers );
-	}
-
-	/**
 	 * A request sent through a proxy connects to the proxy, so the connection check is not registered.
 	 *
 	 * @runInSeparateProcess

@@ -1064,6 +1064,8 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 			add_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_SCHEDULE, $hours );
 			$schedules[ $chart->ID ] = time() + $hours * HOUR_IN_SECONDS;
 		} else {
+			// One-time: stored so the chart is not refreshed on view.
+			add_post_meta( $chart->ID, Visualizer_Plugin::CF_JSON_SCHEDULE, -1 );
 			unset( $schedules[ $chart->ID ] );
 		}
 		update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, $schedules );

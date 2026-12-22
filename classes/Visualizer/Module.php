@@ -433,7 +433,7 @@ class Visualizer_Module {
 	/**
 	 * Disable revisions temporarily for visualizer post type.
 	 *
-	 * @return callable The filter that was added, so the caller can remove it again.
+	 * @return callable(int, WP_Post): int The filter that was added, so the caller can remove it again.
 	 */
 	final protected function disableRevisionsTemporarily() {
 		$keep_none = function ( $num, $post ) {
@@ -474,8 +474,6 @@ class Visualizer_Module {
 			if ( $restore ) {
 				// restore to the oldest one i.e. the snapshot taken when the editor opened.
 				wp_restore_post_revision( reset( $revision_ids ) );
-				// A view during the edit may have cached the discarded rows.
-				delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
 			}
 
 			// delete all revisions, the snapshot included. Listing them again here would find none while they are disabled.
@@ -490,12 +488,23 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Returns the snapshot taken when the classic editor opened, while the chart holds an edit that is not saved.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return WP_Post|null The snapshot, or null when no edit is open.
+	 */
+	final protected function getUnsavedEditSnapshot( $chart_id ) {
+		$revisions = wp_get_post_revisions( $chart_id, array( 'order' => 'ASC' ) );
+		return count( $revisions ) > 1 ? reset( $revisions ) : null;
+	}
+
+	/**
 	 * Deletes every revision of a chart.
 	 *
 	 * @param int $chart_id The chart ID.
 	 * @return void
 	 */
-	private function deleteRevisions( $chart_id ) {
+	final protected function deleteRevisions( $chart_id ) {
 		foreach ( array_keys( wp_get_post_revisions( $chart_id ) ) as $id ) {
 			wp_delete_post_revision( $id );
 		}
