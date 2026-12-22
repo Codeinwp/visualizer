@@ -90,10 +90,12 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			$sidebar->__data   = $data['data'];
 		} else {
 			$sidebar = apply_filters( 'visualizer_pro_chart_type_sidebar', '', $data );
-			if ( $sidebar !== '' ) {
-				$sidebar->__series = $data['series'];
-				$sidebar->__data   = $data['data'];
+			if ( ! is_object( $sidebar ) ) {
+				// No sidebar for this chart's type and library.
+				return '';
 			}
+			$sidebar->__series = $data['series'];
+			$sidebar->__data   = $data['data'];
 		}
 		return str_replace( "'", '"', $sidebar->__toString() );
 	}
@@ -918,9 +920,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			$sidebar->__data   = $data['data'];
 		} else {
 			$sidebar = apply_filters( 'visualizer_pro_chart_type_sidebar', '', $data );
-			if ( $sidebar !== '' ) {
+			if ( is_object( $sidebar ) ) {
 				$sidebar->__series = $data['series'];
 				$sidebar->__data   = $data['data'];
+			} else {
+				$sidebar = '';
 			}
 		}
 		unset( $data['settings']['width'], $data['settings']['height'], $data['settings']['chartArea'] );
@@ -1023,6 +1027,29 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 	}
 
 	/**
+	 * Returns the libraries that the chart type page offers for a chart type.
+	 *
+	 * @param string $type The chart type.
+	 *
+	 * @return list<string> Library names as the chart stores them, for example `GoogleCharts`.
+	 */
+	private static function get_type_libraries( $type ) {
+		$types = Visualizer_Module_Admin::_getChartTypesLocalized( true, false, false, 'types' );
+		if ( empty( $types[ $type ]['supports'] ) || ! is_array( $types[ $type ]['supports'] ) ) {
+			return array();
+		}
+		// The type list names libraries as labels ("Google Charts"); the chart stores them without spaces.
+		return array_values(
+			array_map(
+				static function ( $label ) {
+					return str_replace( ' ', '', (string) $label );
+				},
+				$types[ $type ]['supports']
+			)
+		);
+	}
+
+	/**
 	 * Handles chart type selection page.
 	 *
 	 * @since 1.0.0
@@ -1031,13 +1058,18 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 	 */
 	private function _handleTypesPage() {
 		// process post request
-		if ( $_SERVER['REQUEST_METHOD'] === 'POST' && wp_verify_nonce( filter_input( INPUT_POST, 'nonce' ), 'visualizer-upload-data' ) ) {
-			$type = filter_input( INPUT_POST, 'type' );
-			$library = filter_input( INPUT_POST, 'chart-library' );
+		$nonce = isset( $_POST['nonce'] ) && is_string( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
+		if ( isset( $_SERVER['REQUEST_METHOD'] ) && 'POST' === $_SERVER['REQUEST_METHOD'] && wp_verify_nonce( $nonce, 'visualizer-upload-data' ) ) {
+			$type    = isset( $_POST['type'] ) && is_string( $_POST['type'] ) ? sanitize_text_field( wp_unslash( $_POST['type'] ) ) : '';
+			$library = isset( $_POST['chart-library'] ) && is_string( $_POST['chart-library'] ) ? sanitize_text_field( wp_unslash( $_POST['chart-library'] ) ) : '';
 			if ( Visualizer_Module_Admin::checkChartStatus( $type ) ) {
 				if ( empty( $library ) ) {
 					// library cannot be empty.
 					do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, 'Chart library empty while creating the chart! Aborting...', 'error', __FILE__, __LINE__ );
+					return;
+				}
+				if ( ! in_array( $library, self::get_type_libraries( $type ), true ) ) {
+					do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'Chart library %s is not available for chart type %s.', $library, $type ), 'error', __FILE__, __LINE__ );
 					return;
 				}
 

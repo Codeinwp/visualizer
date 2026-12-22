@@ -598,7 +598,8 @@ class Visualizer_Module {
 
 		$name   = $this->load_chart_class_name( $chart_id );
 		$class  = null;
-		if ( class_exists( $name ) || true === apply_filters( 'visualizer_load_chart', false, $name ) ) {
+		// A filter can answer true without defining the class, so check the class again.
+		if ( class_exists( $name ) || ( true === apply_filters( 'visualizer_load_chart', false, $name ) && class_exists( $name, false ) ) ) {
 			$class  = new $name();
 		}
 
@@ -608,7 +609,7 @@ class Visualizer_Module {
 			$class  = apply_filters( 'visualizer_pro_chart_type_sidebar', null, array( 'id' => $chart_id, 'type' => $type, 'settings' => get_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, true ) ) );
 		}
 
-		return is_null( $class ) ? null : $class->getLibrary();
+		return is_object( $class ) && method_exists( $class, 'getLibrary' ) ? $class->getLibrary() : null;
 	}
 
 	/**
