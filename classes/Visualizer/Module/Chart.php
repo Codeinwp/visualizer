@@ -216,6 +216,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			wp_die();
 		}
 
+		// The saved endpoint settings of a report chart can read the report.
+		if ( ! self::can_read_woocommerce_report( $chart_id ) ) {
+			wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to perform this action.', 'visualizer' ) ) );
+		}
+
 		$source = new Visualizer_Source_Json( $params );
 		$source->setAuth( self::saved_json_auth_for_editor( $params, absint( $chart_id ) ) );
 		$source->fetch();
@@ -1603,6 +1608,9 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			)
 		) : '';
 		if ( $chart_id && self::can_edit_chart( $chart_id ) ) {
+			if ( ! self::can_read_woocommerce_report( $chart_id ) ) {
+				wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to perform this action.', 'visualizer' ) ) );
+			}
 			$data   = $this->_getDataAs( $chart_id, 'csv' );
 			if ( $data ) {
 				echo wp_send_json_success( $data );

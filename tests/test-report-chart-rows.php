@@ -246,6 +246,78 @@ class Test_Visualizer_Report_Chart_Rows extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * The library export of a report chart is refused to a user who cannot view reports.
+	 */
+	public function test_library_export_needs_report_capability() {
+		wp_set_current_user( $this->editor_id );
+		$response = $this->ajax_response( Visualizer_Plugin::ACTION_EXPORT_DATA, array( 'chart' => $this->chart_id ), array() );
+		$this->assertFalse( $response['success'] );
+
+		wp_set_current_user( $this->reporter_id );
+		$response = $this->ajax_response( Visualizer_Plugin::ACTION_EXPORT_DATA, array( 'chart' => $this->chart_id ), array() );
+		$this->assertTrue( $response['success'] );
+		$this->assertStringContainsString( self::REPORT_CELL, (string) wp_json_encode( $response['data'] ) );
+	}
+
+	/**
+	 * Fetching JSON data for a report chart, with the chart's saved endpoint settings, needs the report capability.
+	 */
+	public function test_json_fetch_for_a_report_chart_needs_report_capability() {
+		$fake = function () {
+			return array(
+				'headers'  => array(),
+				'body'     => wp_json_encode( array( array( 'name' => 'a', 'value' => 1 ) ) ),
+				'response' => array( 'code' => 200, 'message' => '' ),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+		add_filter( 'pre_http_request', $fake );
+		$params = array(
+			'params' => array(
+				'url'    => 'http://93.184.216.34/data.json',
+				'method' => 'GET',
+				'chart'  => $this->chart_id,
+				'root'   => 'root',
+			),
+		);
+
+		wp_set_current_user( $this->editor_id );
+		$editor = $this->ajax_response( Visualizer_Plugin::ACTION_JSON_GET_DATA, array(), $params );
+
+		wp_set_current_user( $this->reporter_id );
+		$reporter = $this->ajax_response( Visualizer_Plugin::ACTION_JSON_GET_DATA, array(), $params );
+		remove_filter( 'pre_http_request', $fake );
+
+		$this->assertFalse( $editor['success'] );
+		$this->assertTrue( $reporter['success'] );
+	}
+
+	/**
+	 * Call an AJAX action with its nonce and decode the JSON response.
+	 *
+	 * @param string               $action The action.
+	 * @param array<string, mixed> $get    Query arguments.
+	 * @param array<string, mixed> $post   Body arguments.
+	 * @return array<string, mixed> The decoded response, or success false when there is none.
+	 */
+	private function ajax_response( $action, $get, $post ) {
+		$_GET                 = array_merge( $get, array( 'security' => wp_create_nonce( $action . Visualizer_Plugin::VERSION ) ) );
+		$_POST                = $post;
+		$_REQUEST             = array_merge( $_GET, $_POST );
+		$this->_last_response = '';
+		try {
+			$this->_handleAjax( $action );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		} catch ( WPAjaxDieStopException $e ) {
+			unset( $e );
+		}
+		$response = json_decode( $this->_last_response, true );
+		return is_array( $response ) ? $response : array( 'success' => false );
+	}
+
+	/**
 	 * Request an action of the chart through the REST route.
 	 *
 	 * @param string $type   The action type.

@@ -55,24 +55,7 @@ class Visualizer_Module_Upgrade extends Visualizer_Module {
 	 * @return void
 	 */
 	private static function recordWooCommerceReportUsers() {
-		$chart_ids = get_posts(
-			array(
-				'post_type'      => Visualizer_Plugin::CPT_VISUALIZER,
-				'post_status'    => array_values( get_post_stati() ),
-				'fields'         => 'ids',
-				'posts_per_page' => -1,
-				'meta_query'     => array(
-					array(
-						'key'     => Visualizer_Plugin::CF_JSON_URL,
-						'compare' => 'EXISTS',
-					),
-					array(
-						'key'     => Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER,
-						'compare' => 'NOT EXISTS',
-					),
-				),
-			)
-		);
+		$chart_ids = self::chartIdsWithMeta( get_post_stati(), Visualizer_Plugin::CF_JSON_URL, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, 'NOT EXISTS' );
 		foreach ( $chart_ids as $chart_id ) {
 			add_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, (int) get_post_field( 'post_author', $chart_id ), true );
 		}
@@ -84,45 +67,41 @@ class Visualizer_Module_Upgrade extends Visualizer_Module {
 	 * @return void
 	 */
 	private static function deleteImagesOfPrivateRows() {
-		$report_ids = get_posts(
-			array(
-				'post_type'      => Visualizer_Plugin::CPT_VISUALIZER,
-				'post_status'    => array_values( get_post_stati() ),
-				'fields'         => 'ids',
-				'posts_per_page' => -1,
-				'meta_query'     => array(
-					array(
-						'key'     => Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE,
-						'compare' => 'EXISTS',
-					),
-					array(
-						'key'     => Visualizer_Plugin::CF_CHART_IMAGE,
-						'compare' => 'EXISTS',
-					),
-				),
-			)
-		);
+		$report_ids = self::chartIdsWithMeta( get_post_stati(), Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, Visualizer_Plugin::CF_CHART_IMAGE, 'EXISTS' );
 		array_map( array( 'Visualizer_Module', 'delete_image_of_private_rows' ), $report_ids );
 
-		$chart_ids = get_posts(
+		$chart_ids = self::chartIdsWithMeta( array_diff( get_post_stati(), array( 'publish' ) ), Visualizer_Plugin::CF_FILTER_CONFIG, Visualizer_Plugin::CF_CHART_IMAGE, 'EXISTS' );
+		array_map( array( 'Visualizer_Module', 'delete_image_of_private_rows' ), $chart_ids );
+	}
+
+	/**
+	 * Returns the IDs of the charts in the given statuses that have the first meta key, and have or lack the second.
+	 *
+	 * @param string[] $statuses       The post statuses.
+	 * @param string   $key            A meta key the charts have.
+	 * @param string   $other_key      A second meta key.
+	 * @param string   $other_compare  'EXISTS' or 'NOT EXISTS' for the second key.
+	 * @return int[] The chart IDs.
+	 */
+	private static function chartIdsWithMeta( $statuses, $key, $other_key, $other_compare ) {
+		return get_posts(
 			array(
 				'post_type'      => Visualizer_Plugin::CPT_VISUALIZER,
-				'post_status'    => array_values( array_diff( get_post_stati(), array( 'publish' ) ) ),
+				'post_status'    => array_values( $statuses ),
 				'fields'         => 'ids',
 				'posts_per_page' => -1,
 				'meta_query'     => array(
 					array(
-						'key'     => Visualizer_Plugin::CF_FILTER_CONFIG,
+						'key'     => $key,
 						'compare' => 'EXISTS',
 					),
 					array(
-						'key'     => Visualizer_Plugin::CF_CHART_IMAGE,
-						'compare' => 'EXISTS',
+						'key'     => $other_key,
+						'compare' => $other_compare,
 					),
 				),
 			)
 		);
-		array_map( array( 'Visualizer_Module', 'delete_image_of_private_rows' ), $chart_ids );
 	}
 
 	/**
