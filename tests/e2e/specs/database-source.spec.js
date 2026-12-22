@@ -132,6 +132,12 @@ test.describe( 'Database source', () => {
 			.locator( '#visualizer-chart-id' )
 			.getAttribute( 'data-id' );
 		expect( chartId ).toMatch( /^\d+$/ );
+		// The chart held a WooCommerce report before: the query rows replace them, so pages must show the chart.
+		await requestUtils.rest( {
+			method: 'POST',
+			path: `/visualizer-e2e/v1/chart-settings/${ chartId }`,
+			data: { woocommerce_report: true },
+		} );
 
 		await chartEditor
 			.getByRole( 'button', { name: /Import from database/ } )

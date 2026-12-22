@@ -328,6 +328,16 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, 'sales' );
 		$this->save_schedule( $chart_id, 'true' );
 		$this->assertTrue( $this->is_marked( $chart_id ) );
+
+		// Rows of another source keep the report settings of the chart, but they are not a report's.
+		$module  = Visualizer_Plugin::instance()->getModule( Visualizer_Module_AIBuilder::NAME );
+		$persist = new ReflectionMethod( $module, '_persist' );
+		$persist->setAccessible( true );
+		$rows = new Visualizer_Source_Csv( VISUALIZER_ABSPATH . '/samples/pie.csv' );
+		$rows->fetch();
+		$persist->invoke( $module, $chart_id, $rows );
+		$this->save_schedule( $chart_id, 'true' );
+		$this->assertFalse( $this->is_marked( $chart_id ), 'CSV rows must stay visible.' );
 	}
 
 	/**
@@ -355,6 +365,55 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 		$response             = json_decode( $this->_last_response, true );
 		$this->_last_response = '';
 		$this->assertTrue( $response['success'] );
+	}
+
+	/**
+	 * A file imported in the chart editor replaces a report's rows and unmarks the chart, while an edit of the chart's
+	 * own rows, which can be a report's, keeps the marker.
+	 */
+	public function test_editor_upload_unmarks_chart_only_for_imported_rows() {
+		$this->log_in( true );
+		$chart_id = $this->create_chart( true );
+
+		$this->upload_data( $chart_id, array( 'chart_data' => "name,total\nstring,number\nA,1", 'editor-type' => 'text' ) );
+		$this->assertTrue( $this->is_marked( $chart_id ), 'Edited report rows must stay hidden.' );
+
+		$file = wp_tempnam( 'visualizer.csv' );
+		file_put_contents( $file, "name,total\nstring,number\nA,1\n" );
+		$_FILES = array(
+			'local_data' => array(
+				'tmp_name' => $file,
+				'name'     => 'data.csv',
+				'error'    => 0,
+			),
+		);
+		$this->upload_data( $chart_id, array() );
+		$_FILES = array();
+		unlink( $file );
+		$this->assertFalse( $this->is_marked( $chart_id ) );
+	}
+
+	/**
+	 * Upload rows to a chart in the chart editor.
+	 *
+	 * @param int                   $chart_id The chart ID.
+	 * @param array<string, string> $fields   The form fields of the upload.
+	 * @return void
+	 */
+	private function upload_data( $chart_id, $fields ) {
+		$_GET     = array(
+			'nonce' => wp_create_nonce( 'visualizer-upload-data' ),
+			'chart' => $chart_id,
+		);
+		$_POST    = wp_slash( $fields );
+		$_REQUEST = array_merge( $_GET, $_POST );
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_UPLOAD_DATA );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		}
+		$this->assertStringContainsString( 'canvas.data', $this->_last_response );
+		$this->_last_response = '';
 	}
 
 	/**
