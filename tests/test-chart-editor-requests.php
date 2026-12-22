@@ -12,6 +12,17 @@
 class Test_Visualizer_Chart_Editor_Requests extends WP_Ajax_UnitTestCase {
 
 	/**
+	 * The rows of the saved chart, serialized as the library reads them.
+	 */
+	const SAVED_ROWS = 'a:1:{i:0;a:1:{i:0;s:5:"saved";}}';
+
+	/**
+	 * The rows of an edit in progress.
+	 */
+	const PENDING_ROWS = 'a:1:{i:0;a:1:{i:0;s:7:"pending";}}';
+
+
+	/**
 	 * A published chart owned by the administrator.
 	 *
 	 * @var int
@@ -40,7 +51,7 @@ class Test_Visualizer_Chart_Editor_Requests extends WP_Ajax_UnitTestCase {
 			array(
 				'post_type'    => Visualizer_Plugin::CPT_VISUALIZER,
 				'post_status'  => 'publish',
-				'post_content' => 'saved rows',
+				'post_content' => self::SAVED_ROWS,
 			)
 		);
 		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'line' );
@@ -112,7 +123,7 @@ class Test_Visualizer_Chart_Editor_Requests extends WP_Ajax_UnitTestCase {
 		wp_update_post(
 			array(
 				'ID'           => $this->chart_id,
-				'post_content' => 'pending rows',
+				'post_content' => self::PENDING_ROWS,
 			)
 		);
 		$this->assertCount( 2, wp_get_post_revisions( $this->chart_id ) );
@@ -156,7 +167,7 @@ class Test_Visualizer_Chart_Editor_Requests extends WP_Ajax_UnitTestCase {
 		$this->start_edit();
 
 		$this->request_editor( Visualizer_Plugin::ACTION_EDIT_CHART, array( 'chart' => $this->chart_id ) );
-		$this->assertSame( 'pending rows', get_post( $this->chart_id )->post_content );
+		$this->assertSame( self::PENDING_ROWS, get_post( $this->chart_id )->post_content );
 		$this->assertCount( 2, wp_get_post_revisions( $this->chart_id ) );
 
 		$this->request_editor(
@@ -166,7 +177,7 @@ class Test_Visualizer_Chart_Editor_Requests extends WP_Ajax_UnitTestCase {
 				'nonce' => wp_create_nonce(),
 			)
 		);
-		$this->assertSame( 'saved rows', get_post( $this->chart_id )->post_content );
+		$this->assertSame( self::SAVED_ROWS, get_post( $this->chart_id )->post_content );
 	}
 
 	/**
@@ -207,7 +218,7 @@ class Test_Visualizer_Chart_Editor_Requests extends WP_Ajax_UnitTestCase {
 			)
 		);
 
-		$this->assertSame( 'pending rows', get_post( $this->chart_id )->post_content );
+		$this->assertSame( self::PENDING_ROWS, get_post( $this->chart_id )->post_content );
 		$this->assertCount( 2, wp_get_post_revisions( $this->chart_id ) );
 		$this->assertSame( $handed_off, did_action( 'visualizer_handle_permissions' ) + did_action( 'visualizer_pro_handle_tab' ) );
 	}
