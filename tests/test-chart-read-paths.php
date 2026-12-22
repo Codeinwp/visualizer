@@ -134,8 +134,9 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		$this->edit_in_editor( $chart_id, 'IN-PROGRESS' );
 
 		wp_set_current_user( $this->contributor_id );
-		$this->view_library();
+		$shown = $this->rows_shown_by( array( $this, 'view_library' ) );
 
+		$this->assertSame( 'SAVED', $shown[0][0] );
 		$this->assertSame( 'IN-PROGRESS', $this->content_of( $chart_id ) );
 		$this->assertCount( 2, wp_get_post_revisions( $chart_id ) );
 
@@ -223,6 +224,33 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		global $wpdb;
 		$this->assertSame( 'bar', $wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s", $chart_id, Visualizer_Plugin::CF_CHART_TYPE ) ) );
 
+		// A ChartJS pie under the global palette gets one colour per saved slice, not per unsaved row.
+		update_option(
+			Visualizer_Module_Admin::OPTION_GLOBAL_SETTINGS,
+			array(
+				'apply_existing' => '1',
+				'color_primary'  => '#112233',
+			)
+		);
+		$pie_id = $this->create_chart( 'SAVED' );
+		update_post_meta( $pie_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'ChartJS' );
+		$this->open_editor( $pie_id );
+		wp_update_post(
+			array(
+				'ID'           => $pie_id,
+				'post_content' => wp_slash( serialize( array( array( 'a', 1 ), array( 'b', 2 ), array( 'c', 3 ) ) ) ),
+			)
+		);
+		$palette = null;
+		$catch_palette = function ( $settings ) use ( &$palette ) {
+			$palette = $settings;
+			return $settings;
+		};
+		add_filter( Visualizer_Plugin::FILTER_GET_CHART_SETTINGS, $catch_palette, 1000 );
+		$this->render_as_visitor( $pie_id );
+		remove_filter( Visualizer_Plugin::FILTER_GET_CHART_SETTINGS, $catch_palette, 1000 );
+		$this->assertCount( 1, $palette['slices'] );
+
 		// An AI Builder (D3) chart saved twice has two revisions but no open edit: pages show its latest rows.
 		$d3_id = $this->create_chart( 'FIRST' );
 		update_post_meta( $d3_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'd3' );
@@ -281,6 +309,64 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		$this->render_as_visitor( $chart_id );
 
 		$this->assertSame( 0, $this->requests );
+		$this->assertSame( 'UNSAVED', $this->content_of( $chart_id ) );
+	}
+
+	/**
+	 * Cancel returns every setting to its state when the editor opened, also one the snapshot did not
+	 * hold, and also when only the schedule changed, One-time included, so a live chart stays live.
+	 */
+	public function test_cancel_undoes_schedule_change_without_new_rows() {
+		$chart_id = $this->create_json_chart();
+		wp_set_current_user( $this->admin_id );
+
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'UNSAVED' );
+		$this->set_json_schedule( $chart_id, '24' );
+		$this->cancel_editor( $chart_id );
+
+		$this->assertSame( 'STORED', $this->content_of( $chart_id ) );
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true ) );
+
+		$this->open_editor( $chart_id );
+		$this->set_json_schedule( $chart_id, '24' );
+		$this->cancel_editor( $chart_id );
+
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true ) );
+		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
+
+		$this->open_editor( $chart_id );
+		$this->set_json_schedule( $chart_id, '-1' );
+		$this->cancel_editor( $chart_id );
+
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true ) );
+		$this->refresh( $chart_id );
+		$this->assertGreaterThan( 0, $this->requests );
+	}
+
+	/**
+	 * The chart list of the media modal shows a chart as saved while an edit is open.
+	 */
+	public function test_chart_list_during_edit_shows_saved_rows() {
+		$chart_id = $this->create_chart( 'SAVED' );
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'UNSAVED' );
+		$_GET = array( 'nonce' => wp_create_nonce( Visualizer_Plugin::ACTION_GET_CHARTS ) );
+
+		$shown = $this->rows_shown_by(
+			function () {
+				try {
+					$this->_handleAjax( Visualizer_Plugin::ACTION_GET_CHARTS );
+				} catch ( WPAjaxDieContinueException $e ) {
+					unset( $e );
+				} catch ( WPAjaxDieStopException $e ) {
+					unset( $e );
+				}
+			}
+		);
+
+		$this->assertSame( 'SAVED', $shown[0][0] );
 		$this->assertSame( 'UNSAVED', $this->content_of( $chart_id ) );
 	}
 
@@ -908,6 +994,67 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		$html = do_shortcode( '[visualizer id="' . $chart_id . '"]' );
 		wp_set_current_user( $user );
 		return $html;
+	}
+
+	/**
+	 * Chooses a JSON refresh schedule in the editor, which saves it at once.
+	 *
+	 * @param int    $chart_id Chart ID.
+	 * @param string $time     Hours, or -1 for One-time.
+	 */
+	private function set_json_schedule( $chart_id, $time ) {
+		$_POST = array(
+			'security' => wp_create_nonce( Visualizer_Plugin::ACTION_JSON_SET_SCHEDULE . Visualizer_Plugin::VERSION ),
+			'chart'    => (string) $chart_id,
+			'time'     => $time,
+		);
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_JSON_SET_SCHEDULE );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		}
+		$_POST = array();
+	}
+
+	/**
+	 * Presses Cancel in the classic editor.
+	 *
+	 * @param int $chart_id Chart ID.
+	 */
+	private function cancel_editor( $chart_id ) {
+		$_GET  = array( 'chart' => $chart_id );
+		$_POST = array( 'cancel' => 1 );
+		ob_start();
+		try {
+			$this->_handleAjax( 'visualizer-edit-chart' );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		} catch ( WPAjaxDieStopException $e ) {
+			unset( $e );
+		}
+		ob_end_clean();
+		$_GET  = array();
+		$_POST = array();
+	}
+
+	/**
+	 * Runs a view and returns the last rows it showed.
+	 *
+	 * @param callable $view The view.
+	 * @return array|null
+	 */
+	private function rows_shown_by( $view ) {
+		$shown  = null;
+		$filter = function ( $data ) use ( &$shown ) {
+			$shown = $data;
+			return $data;
+		};
+		add_filter( Visualizer_Plugin::FILTER_GET_CHART_DATA, $filter );
+		ob_start();
+		call_user_func( $view );
+		ob_end_clean();
+		remove_filter( Visualizer_Plugin::FILTER_GET_CHART_DATA, $filter );
+		return $shown;
 	}
 
 	/**

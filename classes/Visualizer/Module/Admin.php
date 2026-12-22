@@ -237,10 +237,10 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 			// get the meta information from the revision.
 			$meta = get_metadata( 'post', $revision_id, '', true );
 
-			// delete all meta information from the post before adding.
+			// delete all meta information from the post before adding, also keys added after the revision was taken.
 			$post_meta = get_post_meta( $post_id, '', true );
 			if ( $post_meta ) {
-				foreach ( $meta as $key => $value ) {
+				foreach ( $post_meta as $key => $value ) {
 					if ( 0 === strpos( $key, 'visualizer' ) ) {
 						delete_post_meta( $post_id, $key );
 					}
@@ -1234,6 +1234,8 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 					$chart = get_post( $chart->ID );
 				}
 			}
+			// An edit left open (another user's, or a D3 chart's) is shown as saved.
+			$chart = self::saved_chart( $chart );
 
 			$type   = get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_TYPE, true );
 
