@@ -604,6 +604,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		if ( $chart && ! self::can_edit_chart( $chart_id ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'visualizer' ), '', array( 'response' => 403 ) );
 		}
+		// Every editor request can change charts: it creates or copies one, or starts, undoes or commits an edit.
+		if ( ! isset( $_GET['nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['nonce'] ) ) ) ) {
+			$this->confirmEditorRequest( $chart ? (int) $chart_id : 0 );
+			return;
+		}
 		if ( ! $chart_id || ! $chart || $chart->post_type !== Visualizer_Plugin::CPT_VISUALIZER ) {
 			if ( empty( $_GET['lang'] ) || empty( $_GET['parent_chart_id'] ) ) {
 				$this->deleteOldCharts();
@@ -773,6 +778,45 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				break;
 		}
 		( defined( 'WP_TESTS_DOMAIN' ) && function_exists( 'tests_add_filter' ) ) ? wp_die() : exit();
+	}
+
+	/**
+	 * Asks before acting on an editor request without a valid nonce, such as an old link or a page left open too long.
+	 *
+	 * The button repeats the request as a link with a fresh nonce; posted fields are not sent again.
+	 *
+	 * @param int $chart_id The chart of the request, or 0 when the request creates one.
+	 */
+	private function confirmEditorRequest( int $chart_id ): void {
+		if ( $chart_id ) {
+			$question = ! empty( $_POST )
+				/* translators: %d: chart ID */
+				? sprintf( __( 'Your changes to chart %d were not saved. Open the chart in the editor again?', 'visualizer' ), $chart_id )
+				/* translators: %d: chart ID */
+				: sprintf( __( 'Open chart %d in the editor?', 'visualizer' ), $chart_id );
+		} elseif ( ! empty( $_GET['lang'] ) && ! empty( $_GET['parent_chart_id'] ) ) {
+			/* translators: 1: language code, 2: chart ID */
+			$question = sprintf( __( 'Create a %1$s translation of chart %2$d?', 'visualizer' ), sanitize_text_field( wp_unslash( $_GET['lang'] ) ), absint( $_GET['parent_chart_id'] ) );
+		} else {
+			$question = __( 'Create a new chart?', 'visualizer' );
+		}
+		$continue_url = add_query_arg( 'nonce', wp_create_nonce() );
+
+		status_header( 403 );
+		wp_iframe( array( $this, 'renderEditorRequestConfirmation' ), $question, $continue_url );
+		( defined( 'WP_TESTS_DOMAIN' ) && function_exists( 'tests_add_filter' ) ) ? wp_die() : exit();
+	}
+
+	/**
+	 * Prints the question of confirmEditorRequest() in the editor frame.
+	 *
+	 * @param string $question What the request would do.
+	 * @param string $continue_url The request with a fresh nonce.
+	 */
+	public function renderEditorRequestConfirmation( string $question, string $continue_url ): void {
+		echo '<div class="wrap"><h1>', esc_html__( 'This link has expired', 'visualizer' ), '</h1>';
+		echo '<p>', esc_html( $question ), '</p>';
+		echo '<p><a class="button button-primary visualizer-continue" href="', esc_url( $continue_url ), '">', esc_html__( 'Continue', 'visualizer' ), '</a></p></div>';
 	}
 
 	/**
