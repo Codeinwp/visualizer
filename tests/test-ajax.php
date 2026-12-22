@@ -887,6 +887,48 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * JSON get-roots refuses a host written with a trailing dot for a contributor.
+	 */
+	public function test_json_get_roots_refuses_trailing_dot_host_for_contributor() {
+		wp_set_current_user( $this->contibutor_user_id );
+		$this->_setRole( 'contributor' );
+
+		$requests = 0;
+		$filter   = function () use ( &$requests ) {
+			$requests++;
+			return array(
+				'headers'  => array(),
+				'body'     => '{"root":{"items":[{"name":"a"}]}}',
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+		add_filter( 'pre_http_request', $filter );
+
+		$_GET['security'] = wp_create_nonce( Visualizer_Plugin::ACTION_JSON_GET_ROOTS . Visualizer_Plugin::VERSION );
+		$_POST['params']  = array(
+			'url'    => 'http://93.184.216.34.:8080/x.json',
+			'method' => 'GET',
+		);
+
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_JSON_GET_ROOTS );
+		} catch ( WPAjaxDieContinueException $e ) {
+			// We expected this, do nothing.
+		}
+		remove_filter( 'pre_http_request', $filter );
+
+		$response = json_decode( $this->_last_response );
+		$this->assertIsObject( $response );
+		$this->assertFalse( $response->success );
+		$this->assertSame( 0, $requests );
+	}
+
+	/**
 	 * Chart authorization validates both the object type and meta capability.
 	 */
 	public function test_chart_authorization_is_object_specific() {

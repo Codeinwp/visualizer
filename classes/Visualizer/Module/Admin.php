@@ -1228,9 +1228,10 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 			$chart = $query->next_post();
 
 			// if the user has updated a chart and instead of saving it, has closed the modal. If the user refreshes, they should get the original chart.
-			$chart = $this->handleExistingRevisions( $chart->ID, $chart );
-			// refresh a "live" db query chart.
-			$chart = apply_filters( 'visualizer_schedule_refresh_chart', $chart, $chart->ID, false );
+			// Only a user who can edit the chart may discard its edit; the library shows stored rows and refreshes nothing.
+			if ( self::can_edit_chart( $chart->ID ) && 'd3' !== get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_LIBRARY, true ) && $this->undoRevisions( $chart->ID, true ) ) {
+				$chart = get_post( $chart->ID );
+			}
 
 			$type   = get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_TYPE, true );
 

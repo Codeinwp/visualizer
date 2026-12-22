@@ -52,6 +52,11 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	const REFRESH_DB_CHECK_WINDOW = 300;
 
 	/**
+	 * Option name prefix of the claim on the next live refresh of a JSON chart; the chart ID follows.
+	 */
+	const JSON_LIVE_REFRESH_CLAIM = 'visualizer-json-live-refresh_';
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.0.0
@@ -72,6 +77,10 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addFilter( 'wp_get_revision_ui_diff', 'remove_unreadable_rows_from_revision_diff', 10, 3 );
 		$this->_addFilter( Visualizer_Plugin::FILTER_GET_CHART_SETTINGS, 'remove_image_of_unreadable_rows', 10, 2 );
 		$this->_addAction( 'transition_post_status', 'delete_image_after_status_change', null, 10, 3 );
+		$this->_addAction( 'transition_post_status', 'clear_cache_after_status_change', null, 10, 3 );
+		$this->_addAction( 'before_delete_post', 'forget_deleted_chart' );
+		$this->_addFilter( 'pre_update_option_' . Visualizer_Plugin::CF_JSON_SCHEDULE, 'drop_one_time_json_schedules' );
+		$this->_addFilter( 'option_' . Visualizer_Plugin::CF_JSON_SCHEDULE, 'drop_one_time_json_schedules' );
 		$this->_addFilter( 'xmlrpc_enabled', 'restrict_xmlrpc_to_readable_rows' );
 		$this->_addAction( 'added_post_meta', 'delete_image_after_query_change', null, 10, 3 );
 		$this->_addAction( 'updated_post_meta', 'delete_image_after_query_change', null, 10, 3 );
@@ -408,6 +417,68 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	}
 
 	/**
+	 * Clears the render cache of a chart whose status changes, including when it is trashed.
+	 *
+	 * @param string  $new_status The new status.
+	 * @param string  $old_status The old status.
+	 * @param WP_Post $post       The post.
+	 * @return void
+	 */
+	public function clear_cache_after_status_change( $new_status, $old_status, $post ) {
+		if ( $new_status !== $old_status ) {
+			$this->clear_chart_cache( $post->ID );
+		}
+	}
+
+	/**
+	 * Clears the render cache of a chart, so a deleted or unpublished chart is not served from it.
+	 *
+	 * @param int $post_id The post ID.
+	 * @return void
+	 */
+	public function clear_chart_cache( $post_id ) {
+		if ( Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $post_id ) ) {
+			delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $post_id );
+		}
+	}
+
+	/**
+	 * Removes the stored state of a chart that is being deleted.
+	 *
+	 * @param int $post_id The post ID.
+	 * @return void
+	 */
+	public function forget_deleted_chart( $post_id ) {
+		if ( Visualizer_Plugin::CPT_VISUALIZER !== get_post_type( $post_id ) ) {
+			return;
+		}
+		$this->clear_chart_cache( $post_id );
+		delete_option( self::JSON_LIVE_REFRESH_CLAIM . $post_id );
+	}
+
+	/**
+	 * Keeps One-time JSON charts out of the schedule list, when it is read and when it is saved.
+	 *
+	 * A scheduler that read the list before a chart was switched to One-time could
+	 * write the chart back when it saves the list; reading drops it again.
+	 *
+	 * @param mixed $schedules The schedule list, keyed by chart ID.
+	 * @return mixed
+	 */
+	public function drop_one_time_json_schedules( $schedules ) {
+		if ( ! is_array( $schedules ) ) {
+			return $schedules;
+		}
+		foreach ( array_keys( $schedules ) as $chart_id ) {
+			$hours = get_post_meta( (int) $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true );
+			if ( is_numeric( $hours ) && (float) $hours < 0 ) {
+				unset( $schedules[ $chart_id ] );
+			}
+		}
+		return $schedules;
+	}
+
+	/**
 	 * Deletes the saved image of an unpublished chart that gets a post-type query.
 	 *
 	 * A restored revision brings the query and the image in any order.
@@ -519,6 +590,10 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 						// cached, bail!
 						return $chart;
 					}
+					if ( ! $this->claim_live_json_refresh( $chart_id ) ) {
+						// refreshed recently, show the stored rows.
+						return $chart;
+					}
 				}
 
 				$url        = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true );
@@ -531,11 +606,8 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 			case 'Visualizer_Source_Csv_Remote':
 				// check if its a live-data chart or a cached-data chart.
 				if ( ! $force ) {
-					$hours = get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_SCHEDULE, true );
-					if ( ! empty( $hours ) ) {
-						// cached, bail!
-						return $chart;
-					}
+					// The scheduled import runs from cron, not inside a view.
+					return $chart;
 				}
 				do_action( 'visualizer_schedule_import' );
 				return get_post( $chart_id );
@@ -577,11 +649,52 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 
 			$chart = get_post( $chart_id );
 			delete_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR );
+			delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
 		} else {
 			update_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, sprintf( 'Error while updating chart: %s', $error ) );
 		}
 
 		return $chart;
+	}
+
+	/**
+	 * Claims the live refresh of a JSON chart that has no schedule, at most once per interval.
+	 *
+	 * The claim is stored before the fetch, so concurrent views and failed fetches also wait.
+	 * It is an option row rather than a transient, so it can be claimed atomically.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return bool Whether this view may refresh the chart.
+	 */
+	private function claim_live_json_refresh( $chart_id ) {
+		/**
+		 * Filters how often a JSON chart without a schedule is refreshed when it is viewed.
+		 *
+		 * @param int $seconds  Minimum seconds between two refreshes. Less than 1 refreshes on every view.
+		 * @param int $chart_id The chart ID.
+		 */
+		$interval = (int) apply_filters( 'visualizer_json_live_refresh_interval', 10 * MINUTE_IN_SECONDS, $chart_id );
+		if ( $interval < 1 ) {
+			return true;
+		}
+
+		global $wpdb;
+		$name  = self::JSON_LIVE_REFRESH_CLAIM . $chart_id;
+		$now   = time();
+		$until = $now + $interval;
+
+		// Each statement either claims the refresh or changes nothing, so only one of
+		// several concurrent views gets it. The option cache is bypassed on purpose.
+		$inserted = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", $name, $until ) );
+		if ( 1 === $inserted ) {
+			return true;
+		}
+		$held = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+		if ( null === $held || (int) $held > $now ) {
+			return false;
+		}
+		$taken = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $until, $name, $held ) );
+		return 1 === $taken;
 	}
 
 	/**

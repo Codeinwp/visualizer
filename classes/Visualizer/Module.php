@@ -432,22 +432,30 @@ class Visualizer_Module {
 
 	/**
 	 * Disable revisions temporarily for visualizer post type.
+	 *
+	 * @return callable The filter that was added, so the caller can remove it again.
 	 */
 	final protected function disableRevisionsTemporarily() {
-		add_filter(
-			'wp_revisions_to_keep', function ( $num, $post ) {
-				if ( $post->post_type === Visualizer_Plugin::CPT_VISUALIZER ) {
-					return 0;
-				}
-				return $num;
-			}, 10, 2
-		);
+		$keep_none = function ( $num, $post ) {
+			if ( $post->post_type === Visualizer_Plugin::CPT_VISUALIZER ) {
+				return 0;
+			}
+			return $num;
+		};
+		add_filter( 'wp_revisions_to_keep', $keep_none, 10, 2 );
+		return $keep_none;
 	}
 
 	/**
-	 * Undo revisions for the chart, and if necessary, restore the earliest version.
+	 * Ends an edit session of the classic editor: discards the edit (restoring the
+	 * snapshot taken when the editor opened) or keeps it, then deletes every revision.
 	 *
-	 * @return bool If any revisions were found.
+	 * The revisions only hold that snapshot and the edits made since, so none is kept:
+	 * the next editor open takes a fresh snapshot of the saved chart.
+	 *
+	 * @param int  $chart_id The chart ID.
+	 * @param bool $restore  Whether to discard the edit.
+	 * @return bool If an edit session was found.
 	 */
 	final public function undoRevisions( $chart_id, $restore = false ) {
 		do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'undoRevisions for %d with%s restore', $chart_id, ( $restore ? '' : 'out' ) ), 'debug', __FILE__, __LINE__ );
@@ -461,21 +469,36 @@ class Visualizer_Module {
 			do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'found %d revisions = %s', count( $revisions ), print_r( $revision_ids, true ) ), 'debug', __FILE__, __LINE__ );
 
 			// when we restore, a new revision is likely to be created. so, let's disable revisions for the time being.
-			$this->disableRevisionsTemporarily();
+			$keep_none = $this->disableRevisionsTemporarily();
 
 			if ( $restore ) {
-				// restore to the oldest one i.e. the first one.
-				wp_restore_post_revision( array_shift( $revision_ids ) );
+				// restore to the oldest one i.e. the snapshot taken when the editor opened.
+				wp_restore_post_revision( reset( $revision_ids ) );
+				// A view during the edit may have cached the discarded rows.
+				delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
 			}
 
-			// delete all revisions.
+			// delete all revisions, the snapshot included. Listing them again here would find none while they are disabled.
 			foreach ( $revision_ids as $id ) {
 				wp_delete_post_revision( $id );
 			}
+			remove_filter( 'wp_revisions_to_keep', $keep_none, 10 );
 
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Deletes every revision of a chart.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return void
+	 */
+	private function deleteRevisions( $chart_id ) {
+		foreach ( array_keys( wp_get_post_revisions( $chart_id ) ) as $id ) {
+			wp_delete_post_revision( $id );
+		}
 	}
 
 	/**
@@ -494,6 +517,9 @@ class Visualizer_Module {
 		}
 		// undo revisions.
 		$revisions_found    = $this->undoRevisions( $chart_id, true );
+
+		// A lone snapshot left by an editor closed without changes can be older than the saved chart.
+		$this->deleteRevisions( $chart_id );
 
 		// create revision for the edit action.
 		wp_save_post_revision( $chart_id );
