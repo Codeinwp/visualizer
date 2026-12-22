@@ -80,20 +80,24 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * A library view by an editor removes the snapshot left by an editor closed without changes.
+	 * A library view while an editor is open but has no changes yet keeps its snapshot, so the
+	 * edit made after it still shows the saved rows on pages and Cancel still restores them.
 	 *
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
 	 */
-	public function test_library_view_by_editor_removes_unused_snapshot() {
+	public function test_library_view_keeps_snapshot_of_open_editor() {
 		$chart_id = $this->create_chart( 'SAVED' );
 		wp_set_current_user( $this->admin_id );
 		$this->open_editor( $chart_id );
-		$this->assertCount( 1, wp_get_post_revisions( $chart_id ) );
 
 		$this->view_library();
+		$this->edit_in_editor( $chart_id, 'UNSAVED' );
 
-		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
+		$this->assertSame( 'SAVED', $this->shown_rows( $chart_id )[0][0] );
+		$this->assertSame( 'UNSAVED', $this->content_of( $chart_id ) );
+
+		$this->chart_module()->undoRevisions( $chart_id, true );
 		$this->assertSame( 'SAVED', $this->content_of( $chart_id ) );
 	}
 
@@ -117,25 +121,8 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * A library view by a user who can edit the chart discards an abandoned edit and its snapshots.
-	 *
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
-	 */
-	public function test_library_view_by_editor_discards_abandoned_edit() {
-		$chart_id = $this->create_chart( 'SAVED' );
-		wp_set_current_user( $this->admin_id );
-		$this->open_editor( $chart_id );
-		$this->edit_in_editor( $chart_id, 'UNSAVED' );
-
-		$this->view_library();
-
-		$this->assertSame( 'SAVED', $this->content_of( $chart_id ) );
-		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
-	}
-
-	/**
-	 * A library view by a contributor keeps another user's edit in progress.
+	 * A library view by a contributor keeps another user's edit in progress; one by a user who can
+	 * edit the chart discards it and its snapshots.
 	 *
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
@@ -151,6 +138,12 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 
 		$this->assertSame( 'IN-PROGRESS', $this->content_of( $chart_id ) );
 		$this->assertCount( 2, wp_get_post_revisions( $chart_id ) );
+
+		wp_set_current_user( $this->admin_id );
+		$this->view_library();
+
+		$this->assertSame( 'SAVED', $this->content_of( $chart_id ) );
+		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
 	}
 
 	/**
@@ -174,18 +167,85 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	 */
 	public function test_page_render_during_edit_shows_saved_rows() {
 		$chart_id = $this->create_chart( 'SAVED' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, array( 'title' => 'Saved title' ) );
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		// An upload with other columns writes rows, series and settings at once, and the type can change too.
+		$this->edit_in_editor( $chart_id, 'UNSAVED' );
+		update_post_meta(
+			$chart_id,
+			Visualizer_Plugin::CF_SERIES,
+			array(
+				array(
+					'label' => 'label',
+					'type'  => 'string',
+				),
+				array(
+					'label' => 'other',
+					'type'  => 'number',
+				),
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, array( 'title' => 'Unsaved title' ) );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'bar' );
+
+		$shown = array();
+		$catch = function ( $key ) use ( &$shown ) {
+			return function ( $value, $id = 0, $type = null ) use ( &$shown, $key ) {
+				$shown[ $key ] = $value;
+				if ( null !== $type ) {
+					$shown['type'] = $type;
+				}
+				return $value;
+			};
+		};
+		$filters = array(
+			Visualizer_Plugin::FILTER_GET_CHART_DATA     => $catch( 'rows' ),
+			Visualizer_Plugin::FILTER_GET_CHART_SERIES   => $catch( 'series' ),
+			Visualizer_Plugin::FILTER_GET_CHART_SETTINGS => $catch( 'settings' ),
+		);
+		foreach ( $filters as $hook => $filter ) {
+			add_filter( $hook, $filter, 10, 3 );
+		}
+		$this->render_as_visitor( $chart_id );
+		foreach ( $filters as $hook => $filter ) {
+			remove_filter( $hook, $filter, 10 );
+		}
+
+		$this->assertSame( 'SAVED', $shown['rows'][0][0] );
+		$this->assertCount( 1, $shown['series'] );
+		$this->assertSame( 'total', $shown['series'][0]['label'] );
+		$this->assertSame( 'Saved title', $shown['settings']['title'] );
+		$this->assertSame( 'pie', $shown['type'] );
+		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
+		$this->assertSame( 'UNSAVED', $this->content_of( $chart_id ) );
+		// The rest of this request reads the saved meta, so check the stored edit directly.
+		global $wpdb;
+		$this->assertSame( 'bar', $wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s", $chart_id, Visualizer_Plugin::CF_CHART_TYPE ) ) );
+
+		// An AI Builder (D3) chart saved twice has two revisions but no open edit: pages show its latest rows.
+		$d3_id = $this->create_chart( 'FIRST' );
+		update_post_meta( $d3_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'd3' );
+		$this->edit_in_editor( $d3_id, 'SECOND' );
+		$this->edit_in_editor( $d3_id, 'LATEST' );
+		$this->assertGreaterThan( 1, count( wp_get_post_revisions( $d3_id ) ) );
+
+		$this->assertSame( 'LATEST', $this->shown_rows( $d3_id )[0][0] );
+		$this->assertNotFalse( get_transient( $this->cache_key( $d3_id ) ) );
+	}
+
+	/**
+	 * A render while revisions are disabled earlier in the request still finds the open edit.
+	 */
+	public function test_page_render_finds_edit_while_revisions_are_disabled() {
+		$chart_id = $this->create_chart( 'SAVED' );
 		wp_set_current_user( $this->admin_id );
 		$this->open_editor( $chart_id );
 		$this->edit_in_editor( $chart_id, 'UNSAVED' );
 
-		$shown  = null;
-		$filter = function ( $data ) use ( &$shown ) {
-			$shown = $data;
-			return $data;
-		};
-		add_filter( Visualizer_Plugin::FILTER_GET_CHART_DATA, $filter );
-		$this->render_as_visitor( $chart_id );
-		remove_filter( Visualizer_Plugin::FILTER_GET_CHART_DATA, $filter );
+		add_filter( 'wp_revisions_to_keep', '__return_zero' );
+		$shown = $this->shown_rows( $chart_id );
+		remove_filter( 'wp_revisions_to_keep', '__return_zero' );
 
 		$this->assertSame( 'SAVED', $shown[0][0] );
 		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
@@ -193,7 +253,40 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * The data actions (CSV, Excel, print, copy) serve the rows the page shows during an edit.
+	 */
+	public function test_data_actions_during_edit_serve_saved_rows() {
+		$chart_id = $this->create_chart( 'SAVED' );
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'UNSAVED' );
+		wp_set_current_user( 0 );
+
+		$export = $this->chart_module()->_getDataAs( $chart_id, 'csv' );
+
+		$this->assertStringContainsString( 'SAVED', $export['csv'] );
+		$this->assertStringNotContainsString( 'UNSAVED', $export['csv'] );
+		$this->assertSame( 'UNSAVED', $this->content_of( $chart_id ) );
+	}
+
+	/**
+	 * A page view during an edit of a live JSON chart does not refresh it over the edit.
+	 */
+	public function test_page_render_during_edit_does_not_refresh_live_chart() {
+		$chart_id = $this->create_json_chart();
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'UNSAVED' );
+
+		$this->render_as_visitor( $chart_id );
+
+		$this->assertSame( 0, $this->requests );
+		$this->assertSame( 'UNSAVED', $this->content_of( $chart_id ) );
+	}
+
+	/**
 	 * Cancelling an edit returns to the chart as it was when the editor opened, not to an older snapshot.
+	 * Saving a later edit keeps it. Neither leaves a snapshot behind.
 	 */
 	public function test_editor_cancel_restores_state_from_editor_open() {
 		$chart_id = $this->create_chart( 'OLD' );
@@ -206,6 +299,13 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		$this->chart_module()->undoRevisions( $chart_id, true );
 
 		$this->assertSame( 'NEW', $this->content_of( $chart_id ) );
+		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
+
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'EDITED' );
+		$this->chart_module()->undoRevisions( $chart_id, false );
+
+		$this->assertSame( 'EDITED', $this->content_of( $chart_id ) );
 		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
 	}
 
@@ -221,24 +321,12 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
 
 		$this->chart_module()->undoRevisions( $chart_id, true );
+		// The chart is no longer read from the deleted snapshot.
+		$this->assertSame( 'pie', get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_TYPE, true ) );
 		$this->render_as_visitor( $chart_id );
 
 		$cached = get_transient( $this->cache_key( $chart_id ) );
 		$this->assertSame( $this->rows( 'SAVED' ), $cached['chart']->post_content );
-	}
-
-	/**
-	 * Saving an edit keeps it and leaves no snapshot behind.
-	 */
-	public function test_editor_save_keeps_edit_and_leaves_no_revision() {
-		$chart_id = $this->create_chart( 'OLD' );
-		wp_set_current_user( $this->admin_id );
-		$this->open_editor( $chart_id );
-		$this->edit_in_editor( $chart_id, 'EDITED' );
-		$this->chart_module()->undoRevisions( $chart_id, false );
-
-		$this->assertSame( 'EDITED', $this->content_of( $chart_id ) );
-		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
 	}
 
 	/**
@@ -285,29 +373,22 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * A cache entry left for a chart that no longer exists is discarded on the next render.
+	 * A chart that exists is served from its cache; a cache entry left for a chart that no longer
+	 * exists is discarded on the next render.
 	 */
 	public function test_cache_of_missing_chart_is_discarded() {
 		global $wpdb;
 		$chart_id = $this->create_chart( 'ROW' );
 		$this->render_as_visitor( $chart_id );
+		$cached = get_transient( $this->cache_key( $chart_id ) );
+		$this->assertNotSame( '', $this->render_as_visitor( $chart_id ) );
+		$this->assertEquals( $cached, get_transient( $this->cache_key( $chart_id ) ) );
+
 		$wpdb->delete( $wpdb->posts, array( 'ID' => $chart_id ) );
 		clean_post_cache( $chart_id );
 
 		$this->assertSame( '', $this->render_as_visitor( $chart_id ) );
 		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
-	}
-
-	/**
-	 * A chart that still exists is served from its cache.
-	 */
-	public function test_existing_chart_is_served_from_cache() {
-		$chart_id = $this->create_chart( 'ROW' );
-		$this->render_as_visitor( $chart_id );
-		$cached = get_transient( $this->cache_key( $chart_id ) );
-
-		$this->assertNotSame( '', $this->render_as_visitor( $chart_id ) );
-		$this->assertEquals( $cached, get_transient( $this->cache_key( $chart_id ) ) );
 	}
 
 	/**
@@ -332,19 +413,8 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * A JSON chart saved as one-time is not fetched on view.
-	 */
-	public function test_one_time_json_chart_is_not_refreshed_on_view() {
-		$chart_id = $this->create_json_chart( '-1' );
-
-		$this->refresh( $chart_id );
-
-		$this->assertSame( 0, $this->requests );
-		$this->assertSame( 'STORED', $this->content_of( $chart_id ) );
-	}
-
-	/**
-	 * A live JSON chart is fetched at most once per interval, however often it is viewed.
+	 * A live JSON chart is fetched at most once per interval, however often it is viewed. A forced
+	 * (scheduled) refresh still fetches inside the interval.
 	 *
 	 * @dataProvider live_schedules
 	 * @param string|null $schedule Stored schedule, or null for none.
@@ -360,6 +430,10 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		$this->assertGreaterThan( 0, $after_first );
 		$this->assertSame( $after_first, $this->requests );
 		$this->assertNotSame( 'STORED', $this->content_of( $chart_id ) );
+
+		$this->refresh( $chart_id, true );
+
+		$this->assertGreaterThan( $after_first, $this->requests );
 	}
 
 	/**
@@ -396,19 +470,6 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		$this->assertSame( 2, $calls );
 		$this->assertGreaterThan( 0, $after_first );
 		$this->assertSame( 2 * $after_first, $this->requests );
-	}
-
-	/**
-	 * A forced (scheduled) refresh fetches even inside the live interval.
-	 */
-	public function test_forced_refresh_ignores_live_interval() {
-		$chart_id = $this->create_json_chart();
-		$this->refresh( $chart_id );
-		$after_first = $this->requests;
-
-		$this->refresh( $chart_id, true );
-
-		$this->assertGreaterThan( $after_first, $this->requests );
 	}
 
 	/**
@@ -522,6 +583,7 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		global $wpdb;
 		$chart_id = $this->create_json_chart();
 		$this->refresh( $chart_id );
+		$this->assertNotNull( $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $this->claim_name( $chart_id ) ) ) );
 
 		wp_delete_post( $chart_id, true );
 
@@ -637,6 +699,11 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 
 		$this->assertSame( '-1', get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true ) );
 		$this->assertArrayNotHasKey( $chart_id, (array) get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() ) );
+
+		$this->refresh( $chart_id );
+
+		$this->assertSame( 0, $this->requests );
+		$this->assertSame( 'STORED', $this->content_of( $chart_id ) );
 	}
 
 	/**
@@ -844,6 +911,24 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * Renders the shortcode as a visitor and returns the rows the page shows.
+	 *
+	 * @param int $chart_id Chart ID.
+	 * @return array|null
+	 */
+	private function shown_rows( $chart_id ) {
+		$shown  = null;
+		$filter = function ( $data ) use ( &$shown ) {
+			$shown = $data;
+			return $data;
+		};
+		add_filter( Visualizer_Plugin::FILTER_GET_CHART_DATA, $filter );
+		$this->render_as_visitor( $chart_id );
+		remove_filter( Visualizer_Plugin::FILTER_GET_CHART_DATA, $filter );
+		return $shown;
+	}
+
+	/**
 	 * Runs the chart refresh that views and schedules use.
 	 *
 	 * @param int  $chart_id Chart ID.
@@ -882,7 +967,7 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	 * @return string
 	 */
 	private function claim_name( $chart_id ) {
-		return Visualizer_Module_Setup::JSON_LIVE_REFRESH_CLAIM . $chart_id;
+		return 'visualizer-json-live-refresh_' . $chart_id;
 	}
 
 	/**

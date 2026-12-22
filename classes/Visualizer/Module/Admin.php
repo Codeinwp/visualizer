@@ -1232,9 +1232,6 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 			if ( self::can_edit_chart( $chart->ID ) && 'd3' !== get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_LIBRARY, true ) ) {
 				if ( $this->undoRevisions( $chart->ID, true ) ) {
 					$chart = get_post( $chart->ID );
-				} else {
-					// An editor closed without changes leaves only its snapshot.
-					$this->deleteRevisions( $chart->ID );
 				}
 			}
 

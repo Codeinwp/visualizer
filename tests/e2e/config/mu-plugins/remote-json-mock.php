@@ -91,6 +91,10 @@ add_action(
 							'post_content' => serialize( array( array( 'stored', 1 ) ) ),
 						)
 					);
+					// A saved chart has no revisions; only an open edit does.
+					foreach ( wp_get_post_revisions( $chart_id ) as $revision ) {
+						wp_delete_post_revision( $revision );
+					}
 					delete_transient( 'visualizer-chart-cache_' . $chart_id );
 					delete_option( 'visualizer-json-live-refresh_' . $chart_id );
 					update_option( VISUALIZER_E2E_JSON_FETCHES, 0 );

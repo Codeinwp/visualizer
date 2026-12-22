@@ -86,7 +86,7 @@ test.describe( 'Viewing charts does not change them', () => {
 		expect( state.rows ).toEqual( [ [ 'stored', 1 ] ] );
 	} );
 
-	test( 'page views refresh a JSON chart without a schedule at most once per interval', async ( { admin, page, browser, requestUtils } ) => {
+	test( 'page views refresh a JSON chart without a schedule at most once per interval, and never one saved as One-time', async ( { admin, page, browser, requestUtils } ) => {
 		const chartId = await createChartWithAdmin( admin, page );
 		const url = await publishChartPost( requestUtils, chartId );
 		await makeJsonChart( requestUtils, chartId );
@@ -95,22 +95,17 @@ test.describe( 'Viewing charts does not change them', () => {
 			expect( await visitAsVisitor( browser, url ) ).toContain( `visualizer-${ chartId }` );
 		}
 
-		const state = await chartState( requestUtils, chartId );
-		expect( state.fetches ).toBe( 1 );
-		expect( state.rows ).toEqual( [ [ 'fetched', 1 ] ] );
-	} );
+		const live = await chartState( requestUtils, chartId );
+		expect( live.fetches ).toBe( 1 );
+		expect( live.rows ).toEqual( [ [ 'fetched', 1 ] ] );
 
-	test( 'page views never fetch a JSON chart saved as One-time', async ( { admin, page, browser, requestUtils } ) => {
-		const chartId = await createChartWithAdmin( admin, page );
-		const url = await publishChartPost( requestUtils, chartId );
 		await makeJsonChart( requestUtils, chartId, '-1' );
-
 		await visitAsVisitor( browser, url );
 		await visitAsVisitor( browser, url );
 
-		const state = await chartState( requestUtils, chartId );
-		expect( state.fetches ).toBe( 0 );
-		expect( state.rows ).toEqual( [ [ 'stored', 1 ] ] );
+		const oneTime = await chartState( requestUtils, chartId );
+		expect( oneTime.fetches ).toBe( 0 );
+		expect( oneTime.rows ).toEqual( [ [ 'stored', 1 ] ] );
 	} );
 
 	test( 'a deleted chart is no longer shown from the page cache', async ( { admin, page, browser, requestUtils } ) => {
