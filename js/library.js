@@ -321,6 +321,8 @@ function createPopupProBlocker( $ , e ) {
         });
 
         // if vaction=addnew is found as a GET request parameter, show the modal.
+        // This is the fixed address of the "Add New Chart" menu item, so it takes no nonce;
+        // it only starts a new draft chart, as clicking Add New does.
         if(location.href.indexOf('vaction=addnew') !== -1){
             $('.add-new-chart').first().trigger('click');
         }
