@@ -370,7 +370,10 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 
 		$attributes = apply_filters( 'visualizer_container_attributes', $attributes, $chart->ID );
 
-		$chart = apply_filters( 'visualizer_schedule_refresh_chart', $chart, $chart->ID, false );
+		// A refresh would overwrite the edit that is open; the page shows the saved chart instead.
+		if ( empty( $chart_data['edit_open'] ) ) {
+			$chart = apply_filters( 'visualizer_schedule_refresh_chart', $chart, $chart->ID, false );
+		}
 
 		// Get and update settings.
 		$settings = $chart_data['settings'];
@@ -732,8 +735,10 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		}
 		// Create unique cache key of each chart.
 		$cache_key .= '_' . $chart_id;
-		// Get chart from cache.
-		$chart = get_transient( $cache_key );
+		// The classic editor writes an edit before it is saved; show the chart as saved before it.
+		$snapshot = Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ? $this->showSavedChart( $chart_id ) : null;
+		// Get chart from cache. An open edit is not cached, so its end shows at once.
+		$chart = $snapshot ? false : get_transient( $cache_key );
 		if ( $chart ) {
 			if ( Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ) {
 				return $chart;
@@ -746,8 +751,6 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		// Get chart by ID.
 		$chart = get_post( $chart_id );
 		if ( $chart && Visualizer_Plugin::CPT_VISUALIZER === $chart->post_type ) {
-			// The classic editor writes an edit before it is saved; show the rows saved before it.
-			$snapshot = $this->getUnsavedEditSnapshot( $chart->ID );
 			if ( $snapshot ) {
 				$chart               = clone $chart;
 				$chart->post_content = $snapshot->post_content;
@@ -770,9 +773,10 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 				'settings'              => $settings,
 				'series'                => $series,
 				'is_woocommerce_report' => $is_woocommerce_report,
+				'edit_open'             => (bool) $snapshot,
 			);
 
-			// Put the results in a transient. Expire after 12 hours. An open edit is not cached, so its end shows at once.
+			// Put the results in a transient. Expire after 12 hours.
 			if ( ! $snapshot ) {
 				set_transient( $cache_key, $chart_data, apply_filters( Visualizer_Plugin::FILTER_HANDLE_CACHE_EXPIRATION_TIME, 12 * HOUR_IN_SECONDS ) );
 			}
