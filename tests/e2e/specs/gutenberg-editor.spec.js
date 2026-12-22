@@ -87,6 +87,12 @@ test.describe( 'Charts with Gutenberg Editor', () => {
         await page.getByRole('button', { name: 'Edit Chart' }).first().click();
         const dialog = page.getByRole('dialog', { name: 'Visualizer', exact: true });
         await expect(dialog.locator('h1')).toContainText('Visualizer');
+
+        // The editor opens with its nonce, so it shows the chart and not the expired-link page.
+        await expect( dialog.locator('iframe') ).toHaveAttribute( 'src', /[?&]nonce=[0-9a-f]+/ );
+        const chartEditor = dialog.frameLocator('iframe');
+        await expect( chartEditor.locator('#visualizer-chart-id') ).toHaveAttribute( 'data-id', /^\d+$/ );
+        await expect( chartEditor.getByRole('heading', { name: 'This link has expired' }) ).toHaveCount( 0 );
         await dialog.getByRole('button', { name: /^Close(?: dialog)?$/ }).click();
         await expect(dialog).toBeHidden();
     } );
