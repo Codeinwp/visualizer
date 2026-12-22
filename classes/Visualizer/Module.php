@@ -947,6 +947,8 @@ class Visualizer_Module {
 	 *
 	 * A revision has the marker that its chart had when the revision was saved. The current marker of the chart counts too.
 	 *
+	 * The marker is set when the schedule of a WooCommerce report is saved. Setting it with each data writer is a separate change.
+	 *
 	 * @param int $chart_id The chart ID, or the ID of a chart revision.
 	 * @return bool
 	 */
