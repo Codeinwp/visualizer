@@ -1638,7 +1638,8 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 
 		$url_params    = array(
 			'utm_term' => $is_pro ? 'plan-' . $plan : 'free',
-			'lkey'     => ! empty( $license ) ? $license : false,
+			// The sale link can show to users who cannot manage the license, such as on the plugins page.
+			'lkey'     => ! empty( $license ) && current_user_can( 'manage_options' ) ? $license : false,
 			'expired'  => $is_expired ? '1' : false,
 		);
 

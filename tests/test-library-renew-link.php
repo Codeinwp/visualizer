@@ -6,7 +6,7 @@
  */
 
 /**
- * Tests who gets the license key in the renew license notice and the survey data.
+ * Tests who gets the license key in the renew license notice, the survey data and the sale link.
  */
 class Test_Visualizer_Library_Renew_Link extends WP_UnitTestCase {
 
@@ -84,5 +84,33 @@ class Test_Visualizer_Library_Renew_Link extends WP_UnitTestCase {
 		remove_filter( 'product_visualizer_license_key', $license_key );
 		$this->assertArrayHasKey( 'license_key', $data['attributes'] );
 		$this->assertStringEndsWith( 'KEY-0000', $data['attributes']['license_key'] );
+	}
+
+	/**
+	 * Only administrators get the license key in the sale link.
+	 */
+	public function test_only_administrators_get_the_license_in_the_sale_link() {
+		$license_key = static function () {
+			return 'TEST-LICENSE-KEY-0000';
+		};
+		add_filter( 'product_visualizer_license_key', $license_key );
+		// A role that can open the plugins page, where the sale link shows, but cannot manage options.
+		add_role( 'viz_plugin_manager', 'Plugin manager', array( 'read' => true, 'activate_plugins' => true ) );
+		$admin = new Visualizer_Module_Admin( Visualizer_Plugin::instance() );
+
+		foreach ( array( 'viz_plugin_manager', 'editor' ) as $role ) {
+			wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
+
+			$configs = $admin->add_black_friday_data( array( 'default' => array() ) );
+
+			$this->assertStringNotContainsString( 'TEST-LICENSE-KEY-0000', $configs[ VISUALIZER_DIRNAME ]['sale_url'], $role );
+		}
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$configs = $admin->add_black_friday_data( array( 'default' => array() ) );
+
+		remove_role( 'viz_plugin_manager' );
+		remove_filter( 'product_visualizer_license_key', $license_key );
+		$this->assertStringContainsString( 'lkey=TEST-LICENSE-KEY-0000', $configs[ VISUALIZER_DIRNAME ]['sale_url'] );
 	}
 }
