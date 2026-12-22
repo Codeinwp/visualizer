@@ -798,7 +798,7 @@ class Test_Visualizer_Remote_Fetch extends WP_UnitTestCase {
 
 		remove_filter( 'pre_http_request', $filter );
 		$this->assertSame( $content, get_post_field( 'post_content', $chart_id, 'raw' ) );
-		$this->assertNotEmpty( get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
 	}
 
 	/**

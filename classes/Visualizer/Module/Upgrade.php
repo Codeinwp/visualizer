@@ -16,6 +16,11 @@ class Visualizer_Module_Upgrade extends Visualizer_Module {
 	 * Upgrades the configuration of charts, if required.
 	 */
 	public static function upgrade() {
+		// Pending upgrades wait for a request from a user who manages the site.
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
 		$last_version = get_option( 'visualizer-upgraded', '0.0.0' );
 		$upgraded     = false;
 
