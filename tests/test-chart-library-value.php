@@ -96,6 +96,31 @@ class Test_Visualizer_Chart_Library_Value extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * Open the settings page of the chart editor.
+	 *
+	 * @param int $chart_id The chart.
+	 * @return string The page output.
+	 */
+	private function open_settings_page( $chart_id ) {
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = array(
+			'chart' => $chart_id,
+			'tab'   => 'settings',
+		);
+		$_POST                     = array();
+
+		$this->_last_response = '';
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_EDIT_CHART );
+		} catch ( WPAjaxDieContinueException $e ) {
+			// The handler ends the request.
+		} catch ( WPAjaxDieStopException $ee ) {
+			// The handler ends the request.
+		}
+		return $this->_last_response;
+	}
+
+	/**
 	 * The chart type page saves a library that the chart type offers, and keeps the saved one for a library it does not offer.
 	 */
 	public function test_type_page_saves_only_library_offered_for_type() {
@@ -135,6 +160,14 @@ class Test_Visualizer_Chart_Library_Value extends WP_Ajax_UnitTestCase {
 
 		remove_filter( 'visualizer_load_chart', '__return_true' );
 		$this->assertNull( $library );
+
+		// With Pro active, a Pro sidebar filter that finds no class for the chart gives no library either.
+		add_filter( 'visualizer_is_pro', '__return_true' );
+		add_filter( 'visualizer_pro_chart_type_sidebar', '__return_empty_string', 99 );
+		$library = $method->invoke( $module, $chart_id );
+		remove_filter( 'visualizer_pro_chart_type_sidebar', '__return_empty_string', 99 );
+		remove_filter( 'visualizer_is_pro', '__return_true' );
+		$this->assertNull( $library );
 	}
 
 	/**
@@ -145,6 +178,12 @@ class Test_Visualizer_Chart_Library_Value extends WP_Ajax_UnitTestCase {
 
 		$chart_id = $this->create_chart( 'line', 'NoSuchLibrary' );
 		$this->assertSame( '', apply_filters( 'visualizer_get_sidebar', '', $chart_id ) );
+
+		// The settings page of that chart renders, also when the Pro sidebar filter gives nothing.
+		add_filter( 'visualizer_pro_chart_type_sidebar', '__return_null', 99 );
+		$output = $this->open_settings_page( $chart_id );
+		remove_filter( 'visualizer_pro_chart_type_sidebar', '__return_null', 99 );
+		$this->assertStringContainsString( 'settings-form', $output );
 
 		$chart_id = $this->create_chart( 'line', 'GoogleCharts' );
 		$this->assertNotSame( '', apply_filters( 'visualizer_get_sidebar', '', $chart_id ) );

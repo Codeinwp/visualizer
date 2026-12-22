@@ -1568,7 +1568,8 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 			$data['attributes']['plan'] = $license_plan;
 		}
 
-		if ( ! empty( $license_key ) ) {
+		// The survey loads for everyone who can open the plugin's pages, but only administrators can manage the license.
+		if ( ! empty( $license_key ) && current_user_can( 'manage_options' ) ) {
 			$data['attributes']['license_key'] = apply_filters( 'themeisle_sdk_secret_masking', $license_key );
 		}
 

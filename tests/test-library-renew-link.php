@@ -1,12 +1,12 @@
 <?php
 /**
- * Renew license link tests.
+ * License key tests.
  *
  * @package Visualizer
  */
 
 /**
- * Tests the renew license notice on the chart library page.
+ * Tests who gets the license key in the renew license notice and the survey data.
  */
 class Test_Visualizer_Library_Renew_Link extends WP_UnitTestCase {
 
@@ -58,5 +58,31 @@ class Test_Visualizer_Library_Renew_Link extends WP_UnitTestCase {
 		$output = $this->render_notice();
 		$this->assertStringContainsString( 'edd_license_key=TEST-LICENSE-KEY-0000', $output );
 		$this->assertStringContainsString( 'download_id=111', $output );
+	}
+
+	/**
+	 * Only administrators get the license key in the survey data of the plugin's pages.
+	 */
+	public function test_only_administrators_get_the_license_in_the_survey_data() {
+		$license_key = static function () {
+			return 'TEST-LICENSE-KEY-0000';
+		};
+		add_filter( 'product_visualizer_license_key', $license_key );
+		$admin = new Visualizer_Module_Admin( Visualizer_Plugin::instance() );
+
+		foreach ( array( 'contributor', 'author', 'editor' ) as $role ) {
+			wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
+
+			$data = $admin->get_survey_metadata( array(), 'visualizer' );
+
+			$this->assertArrayNotHasKey( 'license_key', $data['attributes'], $role );
+		}
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$data = $admin->get_survey_metadata( array(), 'visualizer' );
+
+		remove_filter( 'product_visualizer_license_key', $license_key );
+		$this->assertArrayHasKey( 'license_key', $data['attributes'] );
+		$this->assertStringEndsWith( 'KEY-0000', $data['attributes']['license_key'] );
 	}
 }
