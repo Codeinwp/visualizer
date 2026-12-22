@@ -406,7 +406,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		$query  = new WP_Query( $query_args );
 		$charts = array();
 		while ( $query->have_posts() ) {
-			$chart            = $query->next_post();
+			// An edit that is open in the editor is shown as saved.
+			$chart            = self::saved_chart( $query->next_post() );
 			$chart_data       = $this->_getChartArray( $chart );
 			$chart_data['id'] = $chart->ID;
 			$chart_data['library'] = $this->load_chart_type( $chart->ID );
@@ -751,8 +752,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		}
 
 		if ( isset( $_POST['cancel'] ) && 1 === intval( $_POST['cancel'] ) ) {
-			// if the cancel button is clicked.
-			$this->undoRevisions( $chart_id, true );
+			// if the cancel button is clicked. Settings saved at once, such as the schedule, are undone too.
+			$this->undoRevisions( $chart_id, true, true );
 		} elseif ( isset( $_POST['save'] ) && 1 === intval( $_POST['save'] ) ) {
 			$this->handlePermissions();
 			// if the save button is clicked.

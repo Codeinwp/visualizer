@@ -736,7 +736,7 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		// Create unique cache key of each chart.
 		$cache_key .= '_' . $chart_id;
 		// The classic editor writes an edit before it is saved; show the chart as saved before it.
-		$snapshot = Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ? $this->showSavedChart( $chart_id ) : null;
+		$snapshot = Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ? self::show_saved_chart( $chart_id ) : null;
 		// Get chart from cache. An open edit is not cached, so its end shows at once.
 		$chart = $snapshot ? false : get_transient( $cache_key );
 		if ( $chart ) {

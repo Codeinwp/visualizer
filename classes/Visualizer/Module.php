@@ -195,11 +195,7 @@ class Visualizer_Module {
 		}
 		if ( $success ) {
 			// Serve the rows the page shows, not an edit that is not saved.
-			$snapshot = $this->showSavedChart( $chart->ID );
-			if ( $snapshot ) {
-				$chart               = clone $chart;
-				$chart->post_content = $snapshot->post_content;
-			}
+			$chart = self::saved_chart( $chart );
 			$settings = get_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, true );
 			$rows   = array();
 			$series = get_post_meta( $chart_id, Visualizer_Plugin::CF_SERIES, true );
@@ -466,17 +462,19 @@ class Visualizer_Module {
 	 * The revisions only hold that snapshot and the edits made since, so none is kept:
 	 * the next editor open takes a fresh snapshot of the saved chart.
 	 *
-	 * @param int  $chart_id The chart ID.
-	 * @param bool $restore  Whether to discard the edit.
+	 * @param int  $chart_id     The chart ID.
+	 * @param bool $restore      Whether to discard the edit.
+	 * @param bool $lone_snapshot Whether to end a session that holds only its snapshot, as Cancel does
+	 *                            after settings such as the schedule changed without new rows.
 	 * @return bool If an edit session was found.
 	 */
-	final public function undoRevisions( $chart_id, $restore = false ) {
+	final public function undoRevisions( $chart_id, $restore = false, $lone_snapshot = false ) {
 		do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'undoRevisions for %d with%s restore', $chart_id, ( $restore ? '' : 'out' ) ), 'debug', __FILE__, __LINE__ );
 		if ( get_post_type( $chart_id ) !== Visualizer_Plugin::CPT_VISUALIZER ) {
 			return false;
 		}
 		$revisions = self::chartRevisions( $chart_id );
-		if ( count( $revisions ) > 1 ) {
+		if ( count( $revisions ) > ( $lone_snapshot ? 0 : 1 ) ) {
 			$revision_ids = array_keys( $revisions );
 
 			do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'found %d revisions = %s', count( $revisions ), print_r( $revision_ids, true ) ), 'debug', __FILE__, __LINE__ );
@@ -538,7 +536,7 @@ class Visualizer_Module {
 	 * @param int $chart_id The chart ID.
 	 * @return WP_Post|null The snapshot, or null when no edit is open.
 	 */
-	final protected function getUnsavedEditSnapshot( $chart_id ) {
+	final protected static function getUnsavedEditSnapshot( $chart_id ) {
 		if ( 'd3' === get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_LIBRARY, true ) ) {
 			return null;
 		}
@@ -556,10 +554,10 @@ class Visualizer_Module {
 	 * @param int $chart_id The chart ID.
 	 * @return WP_Post|null The snapshot, whose post_content holds the saved rows, or null when no edit is open.
 	 */
-	final protected function showSavedChart( $chart_id ) {
+	final public static function show_saved_chart( $chart_id ) {
 		$chart_id = (int) $chart_id;
 		unset( self::$saved_snapshots[ $chart_id ] );
-		$snapshot = $this->getUnsavedEditSnapshot( $chart_id );
+		$snapshot = self::getUnsavedEditSnapshot( $chart_id );
 		if ( ! $snapshot ) {
 			return null;
 		}
@@ -567,6 +565,23 @@ class Visualizer_Module {
 		add_filter( 'get_post_metadata', array( __CLASS__, 'read_saved_meta' ), 10, 4 );
 		self::$saved_snapshots[ $chart_id ] = $snapshot->ID;
 		return $snapshot;
+	}
+
+	/**
+	 * Returns a chart as it was saved, for any view of it: its saved rows while an edit is open
+	 * (see show_saved_chart()), or the chart itself.
+	 *
+	 * @param WP_Post $chart The chart.
+	 * @return WP_Post
+	 */
+	final public static function saved_chart( WP_Post $chart ) {
+		$snapshot = self::show_saved_chart( $chart->ID );
+		if ( ! $snapshot ) {
+			return $chart;
+		}
+		$chart               = clone $chart;
+		$chart->post_content = $snapshot->post_content;
+		return $chart;
 	}
 
 	/**
