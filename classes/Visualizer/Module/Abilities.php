@@ -954,6 +954,11 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 	 * @return array<string, mixed>|WP_Error
 	 */
 	private function setJsonSource( $chart, $input, $hours, $dry_run ) {
+		// The saved endpoint settings of a report chart can read the report.
+		if ( ! self::can_read_woocommerce_report( $chart->ID ) ) {
+			return new WP_Error( 'visualizer_forbidden', __( 'You do not have permission to perform this action.', 'visualizer' ) );
+		}
+
 		$url = $this->validateUrl( $input );
 		if ( is_wp_error( $url ) ) {
 			return $url;

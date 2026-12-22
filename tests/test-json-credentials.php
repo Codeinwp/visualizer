@@ -288,6 +288,76 @@ class Test_Visualizer_Json_Credentials extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * The saved credentials of a WooCommerce report chart are used only for a user who can view reports.
+	 *
+	 * @dataProvider report_fetches
+	 *
+	 * @param string $fetch The method that fetches the endpoint of the chart.
+	 */
+	public function test_report_chart_credentials_need_report_capability( $fetch ) {
+		$chart_id = $this->create_chart();
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, 1 );
+		$basic = 'Basic ' . base64_encode( self::SAVED_AUTH['username'] . ':' . self::SAVED_AUTH['password'] );
+
+		$this->$fetch( $chart_id );
+		$this->assertNotContains( $basic, $this->sent_authorization );
+
+		$this->sent_authorization = array();
+		wp_get_current_user()->add_cap( 'view_woocommerce_reports' );
+		$this->$fetch( $chart_id );
+		$this->assertContains( $basic, $this->sent_authorization );
+	}
+
+	/**
+	 * The requests that fetch the endpoint of a chart with its saved credentials.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function report_fetches() {
+		return array(
+			'chart editor roots' => array( 'fetch_report_roots' ),
+			'ability dry run'    => array( 'fetch_with_ability' ),
+			'chart editor save'  => array( 'fetch_with_save' ),
+		);
+	}
+
+	/**
+	 * Fetch the roots of the saved endpoint from the chart editor.
+	 *
+	 * @param int $chart_id The chart ID.
+	 */
+	private function fetch_report_roots( $chart_id ) {
+		$this->fetch_roots( $chart_id, 'https://example.com/api' );
+	}
+
+	/**
+	 * Fetch the saved endpoint by saving the JSON source from the chart editor.
+	 *
+	 * @param int $chart_id The chart ID.
+	 */
+	private function fetch_with_save( $chart_id ) {
+		$this->save_json_source( $chart_id );
+	}
+
+	/**
+	 * Fetch the saved endpoint through the data source ability, without saving.
+	 *
+	 * @param int $chart_id The chart ID.
+	 */
+	private function fetch_with_ability( $chart_id ) {
+		// The JSON source is a Pro feature.
+		add_filter( 'visualizer_is_pro', '__return_true' );
+		Visualizer_Plugin::instance()->getModule( Visualizer_Module_Abilities::NAME )->executeSetDataSource(
+			array(
+				'chart_id' => $chart_id,
+				'source'   => 'json',
+				'dry_run'  => true,
+				'url'      => 'https://example.com/api',
+			)
+		);
+	}
+
+	/**
 	 * Saved credentials do not follow the chart to a new endpoint.
 	 */
 	public function test_new_endpoint_removes_saved_credentials() {
