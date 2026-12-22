@@ -139,7 +139,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				}
 				// A schedule save stores no rows, so it marks the chart only when its stored rows come from a report, as a refresh does.
 				$report = new Visualizer_Source_Json( array( 'url' => get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true ) ) );
-				if ( ! empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, true ) ) && $report->isWooCommerceReport() ) {
+				$is_json = 'Visualizer_Source_Json' === get_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, true );
+				if ( $is_json && ! empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, true ) ) && $report->isWooCommerceReport() ) {
 					update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
 				}
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
@@ -1440,6 +1441,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		$source = null;
 		$render = new Visualizer_Render_Page_Update();
 
+		// Whether the rows come from a file or an address instead of an edit of the chart's own rows.
+		$imported    = false;
 		$remote_data = false;
 		if ( isset( $_POST['remote_data'] ) && function_exists( 'wp_http_validate_url' ) ) {
 			$remote_data = wp_http_validate_url( $_POST['remote_data'] );
@@ -1454,7 +1457,9 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			if ( isset( $_POST['vz-import-time'] ) ) {
 				apply_filters( 'visualizer_pro_chart_schedule', $chart_id, $remote_data, $_POST['vz-import-time'] );
 			}
+			$imported = true;
 		} elseif ( isset( $_FILES['local_data'] ) && $_FILES['local_data']['error'] === 0 ) {
+			$imported  = true;
 			$local_ext = strtolower( pathinfo( isset( $_FILES['local_data']['name'] ) ? $_FILES['local_data']['name'] : '', PATHINFO_EXTENSION ) );
 			if ( 'xlsx' === $local_ext ) {
 				$source = new Visualizer_Source_Xlsx( $_FILES['local_data']['tmp_name'] );
@@ -1493,6 +1498,10 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 					$chart->post_content = $content;
 				}
 				wp_update_post( $chart->to_array() );
+				if ( $populate && $imported ) {
+					// Imported rows replace a report's. An edit can start from the report's own rows, so it keeps the marker.
+					self::store_woocommerce_report_marker( $chart->ID, false );
+				}
 
 				update_post_meta( $chart->ID, Visualizer_Plugin::CF_SERIES, $source->getSeries() );
 				update_post_meta( $chart->ID, Visualizer_Plugin::CF_SOURCE, $source->getSourceName() );
@@ -1777,6 +1786,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 						'post_content'  => $source->getData( get_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true ) ),
 					)
 				);
+				// Query rows replace a report's.
+				self::store_woocommerce_report_marker( $chart_id, false );
 				$render->data   = json_encode( self::sanitize_chart_data( $source->getRawData( get_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true ) ) ) );
 				$render->series = json_encode( $source->getSeries() );
 				$render->id = $chart_id;
