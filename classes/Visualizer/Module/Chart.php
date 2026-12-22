@@ -148,7 +148,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				}
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
-			} else {
+			} elseif ( current_user_can( 'view_woocommerce_reports' ) ) {
+				// The stored rows still come from the report, so the marker stays for a user who cannot view reports.
 				delete_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE );
 			}
 		}
@@ -665,11 +666,13 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 						$post_meta = get_post_meta( $parent_chart_id );
 						$chart_id  = $new_chart_id;
 						foreach ( $post_meta as $key => $value ) {
-							// A copy refreshes reports with its own author's access, and it has no image until it is saved.
+							// A copy has no image until it is saved.
 							if ( strpos( $key, 'visualizer-' ) !== false && ! in_array( $key, array( Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, Visualizer_Plugin::CF_CHART_IMAGE ), true ) ) {
 								add_post_meta( $new_chart_id, $key, self::maybe_decode_content( $value[0] ) );
 							}
 						}
+						// A copy refreshes reports with the access of the user who copied it.
+						update_post_meta( $new_chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
 					}
 				}
 				do_action( 'visualizer_pro_new_chart_defaults', $chart_id );
@@ -1552,11 +1555,13 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			} else {
 				$post_meta = get_post_meta( $chart_id );
 				foreach ( $post_meta as $key => $value ) {
-					// A copy refreshes reports with its own author's access, and it has no image until it is saved.
+					// A copy has no image until it is saved.
 					if ( strpos( $key, 'visualizer-' ) !== false && ! in_array( $key, array( Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, Visualizer_Plugin::CF_CHART_IMAGE ), true ) ) {
 						add_post_meta( $new_chart_id, $key, self::maybe_decode_content( $value[0] ) );
 					}
 				}
+				// A copy refreshes reports with the access of the user who copied it.
+				update_post_meta( $new_chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
 				$redirect = esc_url(
 					add_query_arg(
 						array(

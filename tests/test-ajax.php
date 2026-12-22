@@ -1183,6 +1183,33 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, $this->admin_user_id );
 		wp_set_current_user( $this->admin_user_id );
+		wp_get_current_user()->add_cap( 'view_woocommerce_reports' );
+		$this->set_json_schedule_to_other_source( $chart_id );
+
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true ) );
+		$this->assertSame( $this->admin_user_id, (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
+	}
+
+	/**
+	 * A chart editor without report access keeps the report marker of a chart whose stored rows came from a report.
+	 */
+	public function test_json_schedule_for_other_source_keeps_report_marker_without_report_capability() {
+		$this->enable_pro();
+		$chart_id = $this->create_chart_for_user( $this->admin_user_id );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+		wp_set_current_user( $this->admin_user_id );
+		$this->set_json_schedule_to_other_source( $chart_id );
+
+		$this->assertTrue( json_decode( $this->_last_response )->success, $this->_last_response );
+		$this->assertSame( '1', get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true ) );
+	}
+
+	/**
+	 * Save a JSON schedule that is not for a WooCommerce report, as the current user.
+	 *
+	 * @param int $chart_id The chart ID.
+	 */
+	private function set_json_schedule_to_other_source( $chart_id ) {
 		$_POST = array(
 			'chart'                 => $chart_id,
 			'time'                  => 12,
@@ -1195,9 +1222,6 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 		} catch ( WPAjaxDieContinueException $e ) {
 			// Expected after the JSON response.
 		}
-
-		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true ) );
-		$this->assertSame( $this->admin_user_id, (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
 	}
 
 	/**
@@ -1255,9 +1279,9 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * A cloned chart does not carry the original chart's report user.
+	 * A cloned chart records the user who copied it as its report user, not the original chart's report user.
 	 */
-	public function test_clone_does_not_copy_report_user() {
+	public function test_clone_records_copying_user_as_report_user() {
 		$chart_id = $this->create_chart_for_user( $this->admin_user_id );
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, 'https://example.com/data.json' );
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, $this->admin_user_id );
@@ -1286,13 +1310,13 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 		);
 		$this->assertCount( 1, $clones );
 		$this->assertSame( 'https://example.com/data.json', get_post_meta( $clones[0], Visualizer_Plugin::CF_JSON_URL, true ) );
-		$this->assertSame( '', get_post_meta( $clones[0], Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
+		$this->assertSame( $editor_id, (int) get_post_meta( $clones[0], Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
 	}
 
 	/**
-	 * A translated copy of a chart does not carry the original chart's report user.
+	 * A translated copy refreshes reports with the access of the user who made it.
 	 */
-	public function test_translation_copy_does_not_copy_report_user() {
+	public function test_translation_copy_records_copying_user_as_report_user() {
 		$chart_id = $this->create_chart_for_user( $this->admin_user_id );
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, 'https://example.com/data.json' );
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, $this->admin_user_id );
@@ -1321,7 +1345,7 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 		);
 		$this->assertCount( 1, $copies );
 		$this->assertSame( 'https://example.com/data.json', get_post_meta( $copies[0], Visualizer_Plugin::CF_JSON_URL, true ) );
-		$this->assertSame( '', get_post_meta( $copies[0], Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
+		$this->assertSame( $editor_id, (int) get_post_meta( $copies[0], Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
 	}
 
 	/**

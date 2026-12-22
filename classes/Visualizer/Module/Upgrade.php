@@ -30,6 +30,13 @@ class Visualizer_Module_Upgrade extends Visualizer_Module {
 			$upgraded = true;
 		}
 
+		// Once: a scheduled refresh of a WooCommerce report needs the user who authorized it.
+		if ( ! get_option( 'visualizer-woocommerce-report-users-recorded' ) ) {
+			self::recordWooCommerceReportUsers();
+			update_option( 'visualizer-woocommerce-report-users-recorded', 1 );
+			$upgraded = true;
+		}
+
 		if ( ! $upgraded ) {
 			return;
 		}
@@ -41,11 +48,62 @@ class Visualizer_Module_Upgrade extends Visualizer_Module {
 	}
 
 	/**
-	 * Deletes the images that an earlier version saved for unpublished charts with a post-type query.
+	 * Records the author of each JSON chart without a WooCommerce report user as that user.
+	 *
+	 * Charts saved before the report user was recorded, and copies made before a copy recorded it, have none.
+	 *
+	 * @return void
+	 */
+	private static function recordWooCommerceReportUsers() {
+		$chart_ids = get_posts(
+			array(
+				'post_type'      => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'    => array_values( get_post_stati() ),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'meta_query'     => array(
+					array(
+						'key'     => Visualizer_Plugin::CF_JSON_URL,
+						'compare' => 'EXISTS',
+					),
+					array(
+						'key'     => Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER,
+						'compare' => 'NOT EXISTS',
+					),
+				),
+			)
+		);
+		foreach ( $chart_ids as $chart_id ) {
+			add_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, (int) get_post_field( 'post_author', $chart_id ), true );
+		}
+	}
+
+	/**
+	 * Deletes the images that an earlier version saved for WooCommerce reports, and for unpublished charts with a post-type query.
 	 *
 	 * @return void
 	 */
 	private static function deleteImagesOfPrivateRows() {
+		$report_ids = get_posts(
+			array(
+				'post_type'      => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'    => array_values( get_post_stati() ),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'meta_query'     => array(
+					array(
+						'key'     => Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE,
+						'compare' => 'EXISTS',
+					),
+					array(
+						'key'     => Visualizer_Plugin::CF_CHART_IMAGE,
+						'compare' => 'EXISTS',
+					),
+				),
+			)
+		);
+		array_map( array( 'Visualizer_Module', 'delete_image_of_private_rows' ), $report_ids );
+
 		$chart_ids = get_posts(
 			array(
 				'post_type'      => Visualizer_Plugin::CPT_VISUALIZER,

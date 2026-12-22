@@ -67,12 +67,14 @@ class Test_Import extends WP_Ajax_UnitTestCase {
 
 		$post_meta = get_post_meta( $new_id );
 		foreach ( $post_meta as $key => $value ) {
-			if ( strpos( $key, 'visualizer-' ) !== false ) {
+			if ( strpos( $key, 'visualizer-' ) !== false && Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER !== $key ) {
 				$new_meta [ $key ] = $value;
 			}
 		}
 
 		$this->assertEquals( $old_meta, $new_meta );
+		// The copy records the user who copied it as its report user.
+		$this->assertSame( get_current_user_id(), (int) get_post_meta( $new_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
 	}
 
 	/**
