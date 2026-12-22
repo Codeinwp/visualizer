@@ -603,8 +603,8 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 				$series     = get_post_meta( $chart_id, Visualizer_Plugin::CF_SERIES, true );
 				$source     = new Visualizer_Source_Json( array( 'url' => $url, 'root' => $root, 'paging' => $paging ) );
 				$source->refresh( $series );
-				// A report chosen in the WooCommerce tab stores report rows.
-				$report_rows = ! empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, true ) );
+				// A report chosen in the WooCommerce tab stores report rows, while the chart still reads that report.
+				$report_rows = ! empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, true ) ) && $source->isWooCommerceReport();
 				break;
 			case 'Visualizer_Source_Csv_Remote':
 				// check if its a live-data chart or a cached-data chart.
