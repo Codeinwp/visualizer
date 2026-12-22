@@ -52,6 +52,13 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	const REFRESH_DB_CHECK_WINDOW = 300;
 
 	/**
+	 * Columns that views in this request read with fresh rows, by chart ID.
+	 *
+	 * @var array<int, array<int, array<string, mixed>>>
+	 */
+	private $fresh_series = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.0.0
@@ -68,6 +75,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addAction( 'init', 'maybe_reschedule_refresh_db' );
 		$this->_addAction( 'action_scheduler_ensure_recurring_actions', 'ensure_refresh_db_action' );
 		$this->_addFilter( 'visualizer_schedule_refresh_chart', 'refresh_db_for_chart', 10, 3 );
+		$this->_addFilter( Visualizer_Plugin::FILTER_GET_CHART_SERIES, 'use_fresh_series', 0, 2 );
 		$this->_addFilter( 'is_protected_meta', 'protect_chart_meta', 10, 3 );
 		$this->_addFilter( 'wp_get_revision_ui_diff', 'remove_unreadable_rows_from_revision_diff', 10, 3 );
 		$this->_addFilter( Visualizer_Plugin::FILTER_GET_CHART_SETTINGS, 'remove_image_of_unreadable_rows', 10, 2 );
@@ -548,7 +556,13 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$error      = $source->get_error();
 		if ( ! $force ) {
 			// A view shows the fresh data but leaves the chart as stored.
-			return empty( $error ) ? $this->with_fresh_content( $chart, $content ) : $chart;
+			if ( ! empty( $error ) ) {
+				return $chart;
+			}
+			if ( $load_series ) {
+				$this->fresh_series[ $chart_id ] = $source->getSeries();
+			}
+			return $this->with_fresh_content( $chart, $content );
 		}
 		if ( empty( $error ) ) {
 			$this->disableRevisionsTemporarily();
@@ -579,6 +593,18 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		}
 
 		return $chart;
+	}
+
+	/**
+	 * Gives the columns a view read with the chart's fresh rows.
+	 *
+	 * @param array<int, array<string, mixed>> $series   The stored series.
+	 * @param int                              $chart_id The chart ID.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function use_fresh_series( $series, $chart_id ) {
+		return isset( $this->fresh_series[ $chart_id ] ) ? $this->fresh_series[ $chart_id ] : $series;
 	}
 
 	/**

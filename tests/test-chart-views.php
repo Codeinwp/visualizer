@@ -108,6 +108,28 @@ class Test_Visualizer_Chart_Views extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A view of a database chart shows the query's current columns with its rows and keeps the stored columns.
+	 */
+	public function test_database_view_shows_current_columns_and_keeps_the_stored_ones() {
+		$stored = array(
+			array(
+				'label' => 'old_col',
+				'type'  => 'number',
+			),
+		);
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_SOURCE, 'Visualizer_Source_Query' );
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_DB_QUERY, 'SELECT 2 AS new_col' );
+		update_post_meta( $this->chart_id, Visualizer_Plugin::CF_SERIES, $stored );
+		wp_set_current_user( 0 );
+
+		apply_filters( 'visualizer_schedule_refresh_chart', get_post( $this->chart_id ), $this->chart_id, false );
+		$shown = apply_filters( Visualizer_Plugin::FILTER_GET_CHART_SERIES, get_post_meta( $this->chart_id, Visualizer_Plugin::CF_SERIES, true ), $this->chart_id, 'line' );
+
+		$this->assertSame( array( 'new_col' ), wp_list_pluck( $shown, 'label' ) );
+		$this->assertSame( $stored, get_post_meta( $this->chart_id, Visualizer_Plugin::CF_SERIES, true ) );
+	}
+
+	/**
 	 * Opening the library leaves a live chart as stored.
 	 *
 	 * The library keeps its chart query for the rest of the process, so it renders in its own process.
