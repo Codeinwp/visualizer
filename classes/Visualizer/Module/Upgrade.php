@@ -16,7 +16,8 @@ class Visualizer_Module_Upgrade extends Visualizer_Module {
 	 * Upgrades the configuration of charts, if required.
 	 */
 	public static function upgrade() {
-		// Pending upgrades wait for a request from a user who manages the site.
+		// Pending upgrades wait for a request from a user who manages the site. After an update they
+		// may wait until such a user opens wp-admin; that delay is accepted.
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
