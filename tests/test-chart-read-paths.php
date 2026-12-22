@@ -241,6 +241,12 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 				'post_content' => wp_slash( serialize( array( array( 'a', 1 ), array( 'b', 2 ), array( 'c', 3 ) ) ) ),
 			)
 		);
+		// Sizing the palette does not switch the rest of the request to the saved chart: the abilities API reads the chart as it is.
+		update_post_meta( $pie_id, Visualizer_Plugin::CF_SETTINGS, array( 'backend-title' => 'Unsaved pie' ) );
+		$read = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Abilities::NAME )->executeGetChart( array( 'chart_id' => $pie_id ) );
+		$this->assertNotWPError( $read );
+		$this->assertCount( 3, $read['rows'] );
+		$this->assertSame( 'Unsaved pie', $read['title'] );
 		$palette = null;
 		$catch_palette = function ( $settings ) use ( &$palette ) {
 			$palette = $settings;

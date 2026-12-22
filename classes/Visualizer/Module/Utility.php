@@ -302,8 +302,8 @@ class Visualizer_Module_Utility extends Visualizer_Module {
 				// fall through.
 			case 'pie':
 				$chart = get_post( $chart_id );
-				// Size the palette from the rows the page shows, also while an edit is open.
-				$raw   = $chart instanceof WP_Post ? Visualizer_Module::saved_chart( $chart )->post_content : array();
+				// Size the palette from the rows this request shows, also while an edit is open.
+				$raw   = $chart instanceof WP_Post ? Visualizer_Module::shown_rows( $chart ) : array();
 				$data  = self::maybe_decode_content( $raw );
 				$name  = 'slices';
 				$max   = is_array( $data ) ? count( $data ) : $count;

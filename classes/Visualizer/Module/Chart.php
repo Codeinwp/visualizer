@@ -139,7 +139,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				}
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
-			} else {
+			} elseif ( current_user_can( 'view_woocommerce_reports' ) ) {
+				// The stored rows still come from the report, so the marker stays for a user who cannot view reports.
 				delete_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE );
 			}
 		}

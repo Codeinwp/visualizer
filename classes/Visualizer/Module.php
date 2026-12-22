@@ -585,6 +585,20 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Returns the rows a chart is shown with in this request: its saved rows once show_saved_chart()
+	 * has shown it as saved, or its own rows. Unlike saved_chart(), it changes no later read.
+	 *
+	 * @param WP_Post $chart The chart.
+	 * @return string
+	 */
+	final public static function shown_rows( WP_Post $chart ) {
+		if ( ! isset( self::$saved_snapshots[ $chart->ID ] ) ) {
+			return $chart->post_content;
+		}
+		return (string) get_post_field( 'post_content', self::$saved_snapshots[ $chart->ID ], 'raw' );
+	}
+
+	/**
 	 * Serves the visualizer* meta of a chart shown as saved from its snapshot.
 	 *
 	 * @param mixed  $value     The value to return, or null to read the chart's own meta.

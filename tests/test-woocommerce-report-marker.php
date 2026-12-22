@@ -267,20 +267,54 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * Rows stored by the AI chart builder unmark a chart for a user who can view reports.
+	 * Rows stored by the AI chart builder mark a chart when they come from a report, and unmark it otherwise.
 	 */
-	public function test_ai_builder_rows_unmark_chart() {
+	public function test_ai_builder_rows_follow_report_rows() {
 		$this->log_in( true );
-		$chart_id = $this->create_chart( true );
-		$source   = new Visualizer_Source_Csv( VISUALIZER_ABSPATH . '/samples/pie.csv' );
-		$source->fetch();
-
-		$module  = Visualizer_Plugin::instance()->getModule( Visualizer_Module_AIBuilder::NAME );
-		$persist = new ReflectionMethod( $module, '_persist' );
+		$chart_id = $this->create_chart();
+		$module   = Visualizer_Plugin::instance()->getModule( Visualizer_Module_AIBuilder::NAME );
+		$persist  = new ReflectionMethod( $module, '_persist' );
 		$persist->setAccessible( true );
-		$persist->invoke( $module, $chart_id, $source );
 
+		$report = new Visualizer_Source_Json(
+			array(
+				'url'  => self::REPORT_URL,
+				'root' => 'root',
+			)
+		);
+		$report->fetch();
+		$persist->invoke( $module, $chart_id, $report );
+		$this->assertTrue( $this->is_marked( $chart_id ) );
+
+		$rows = new Visualizer_Source_Csv( VISUALIZER_ABSPATH . '/samples/pie.csv' );
+		$rows->fetch();
+		$persist->invoke( $module, $chart_id, $rows );
 		$this->assertFalse( $this->is_marked( $chart_id ) );
+	}
+
+	/**
+	 * Saving the schedule of a report chart as another source keeps the marker for a user who cannot view reports,
+	 * because the stored rows still come from the report.
+	 */
+	public function test_schedule_save_keeps_marker_for_user_without_report_access() {
+		$this->log_in( false );
+		$chart_id = $this->create_chart( true );
+		add_filter( 'visualizer_is_pro', '__return_true' );
+		$_POST    = array(
+			'chart'                 => $chart_id,
+			'time'                  => '1',
+			'is_woocommerce_report' => 'false',
+			'security'              => wp_create_nonce( Visualizer_Plugin::ACTION_JSON_SET_SCHEDULE . Visualizer_Plugin::VERSION ),
+		);
+		$_REQUEST = $_POST;
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_JSON_SET_SCHEDULE );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		}
+		remove_filter( 'visualizer_is_pro', '__return_true' );
+
+		$this->assertTrue( $this->is_marked( $chart_id ) );
 	}
 
 	/**
@@ -301,5 +335,26 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 		$this->assertCount( 2, unserialize( get_post_field( 'post_content', $chart_id ) ), 'The report rows must be stored.' );
 		$this->assertTrue( $this->is_marked( $chart_id ) );
 		$this->assertSame( $user_id, (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
+
+		// After the abilities API switches the chart to a feed, the leftover WooCommerce tab value does not mark it again.
+		add_filter( 'visualizer_is_pro', '__return_true' );
+		$feed = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Abilities::NAME )->executeSetDataSource(
+			array(
+				'chart_id' => $chart_id,
+				'source'   => 'json',
+				'url'      => self::FEED_URL,
+				'mapping'  => array(
+					array(
+						'name' => 'total',
+						'type' => 'number',
+					),
+				),
+			)
+		);
+		remove_filter( 'visualizer_is_pro', '__return_true' );
+		$this->assertNotWPError( $feed );
+		$this->assertFalse( $this->is_marked( $chart_id ) );
+		$module->refresh_db_for_chart( null, $chart_id, true );
+		$this->assertFalse( $this->is_marked( $chart_id ), 'Feed rows must not be marked as a report.' );
 	}
 }
