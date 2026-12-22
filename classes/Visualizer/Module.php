@@ -1069,6 +1069,28 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Marks a chart as a WooCommerce report, or unmarks it, in the request that stores its rows.
+	 *
+	 * Report rows are only for users who can view the reports, so the marker must follow the rows
+	 * that are stored. Only a user who can view the reports may unmark a chart: for anyone else the
+	 * stored rows may still be a report's.
+	 *
+	 * @param int  $chart_id  The chart ID.
+	 * @param bool $is_report Whether the rows just stored come from a WooCommerce report.
+	 * @return void
+	 */
+	public static function store_woocommerce_report_marker( $chart_id, $is_report ) {
+		if ( $is_report ) {
+			update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+			if ( ! get_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) ) {
+				update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
+			}
+		} elseif ( current_user_can( 'view_woocommerce_reports' ) ) {
+			delete_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE );
+		}
+	}
+
+	/**
 	 * Deletes the saved image of a chart whose rows are not public.
 	 *
 	 * The image shows the rows, and each visitor can read a file in the uploads folder.

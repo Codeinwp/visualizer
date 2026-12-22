@@ -566,6 +566,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		// check if the source is correct.
 		$source     = get_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, true );
 		$load_series = false;
+		$report_rows = false;
 		switch ( $source ) {
 			case 'Visualizer_Source_Query':
 				// check if its a live-data chart or a cached-data chart.
@@ -602,6 +603,8 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 				$series     = get_post_meta( $chart_id, Visualizer_Plugin::CF_SERIES, true );
 				$source     = new Visualizer_Source_Json( array( 'url' => $url, 'root' => $root, 'paging' => $paging ) );
 				$source->refresh( $series );
+				// A report chosen in the WooCommerce tab stores report rows.
+				$report_rows = ! empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, true ) );
 				break;
 			case 'Visualizer_Source_Csv_Remote':
 				// check if its a live-data chart or a cached-data chart.
@@ -650,6 +653,9 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 			$chart = get_post( $chart_id );
 			delete_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR );
 			delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
+			if ( $report_rows ) {
+				self::store_woocommerce_report_marker( $chart_id, true );
+			}
 		} else {
 			update_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, sprintf( 'Error while updating chart: %s', $error ) );
 		}

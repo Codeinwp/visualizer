@@ -1265,6 +1265,7 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, $source->getSourceName() );
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_DEFAULT_DATA, 0 );
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR );
+		self::store_woocommerce_report_marker( $chart_id, $source instanceof Visualizer_Source_Json && $source->isWooCommerceReport() );
 	}
 
 	/**

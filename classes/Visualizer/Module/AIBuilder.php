@@ -121,6 +121,8 @@ class Visualizer_Module_AIBuilder extends Visualizer_Module {
 				'post_content' => $source->getData( false ),
 			)
 		);
+		// Uploaded or pasted rows are not a WooCommerce report.
+		self::store_woocommerce_report_marker( $chart_id, false );
 	}
 
 	// -------------------------------------------------------------------------
