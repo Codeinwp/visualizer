@@ -181,8 +181,9 @@ class Test_Revisions extends WP_Ajax_UnitTestCase {
 		}
 		ob_end_clean();
 
+		// The abandoned edit is discarded and the reopened editor takes one snapshot of the restored chart.
 		$revisions  = wp_get_post_revisions( $this->chart );
-		$this->assertEquals( 0, count( $revisions ) );
+		$this->assertEquals( 1, count( $revisions ) );
 
 		list( $content, $series ) = $this->parseFile( $file_orig );
 
@@ -193,6 +194,7 @@ class Test_Revisions extends WP_Ajax_UnitTestCase {
 		$this->assertEquals( 'Visualizer_Source_Csv', $src );
 		$this->assertEquals( $content_new, serialize( $content ) );
 		$this->assertEquals( $series_new, $series );
+		$this->assertEquals( $content_new, reset( $revisions )->post_content );
 	}
 
 	/**

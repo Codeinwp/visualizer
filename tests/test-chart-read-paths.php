@@ -1,0 +1,803 @@
+<?php
+/**
+ * Tests that viewing a chart does not change it.
+ *
+ * @package Visualizer
+ */
+
+/**
+ * Page renders and library views read charts; only the editor and the schedules write them.
+ */
+class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
+
+	/**
+	 * A remote JSON endpoint on a public address, so no DNS lookup is needed.
+	 */
+	const JSON_URL = 'http://93.184.216.34/data.json';
+
+	/**
+	 * Administrator.
+	 *
+	 * @var int
+	 */
+	private $admin_id;
+
+	/**
+	 * Contributor who owns no chart.
+	 *
+	 * @var int
+	 */
+	private $contributor_id;
+
+	/**
+	 * Remote requests made during the test.
+	 *
+	 * @var int
+	 */
+	private $requests = 0;
+
+	/**
+	 * Set up.
+	 */
+	public function set_up() {
+		parent::set_up();
+		$this->admin_id       = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$this->contributor_id = self::factory()->user->create( array( 'role' => 'contributor' ) );
+		$this->requests       = 0;
+		add_filter( 'pre_http_request', array( $this, 'answer_remote_request' ), 10, 3 );
+	}
+
+	/**
+	 * Tear down.
+	 */
+	public function tear_down() {
+		remove_filter( 'pre_http_request', array( $this, 'answer_remote_request' ), 10 );
+		$_GET  = array();
+		$_POST = array();
+		parent::tear_down();
+	}
+
+	/**
+	 * Answers every remote request with a small JSON list and counts it.
+	 *
+	 * @param false|array $preempt Preempted response.
+	 * @param array       $args    Request arguments.
+	 * @param string      $url     Request URL.
+	 * @return array
+	 */
+	public function answer_remote_request( $preempt, $args, $url ) {
+		$this->requests++;
+		return array(
+			'headers'  => array(),
+			'body'     => '[{"total":"' . $this->requests . '"}]',
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+			'cookies'  => array(),
+			'filename' => null,
+		);
+	}
+
+	/**
+	 * A library view by a contributor keeps a chart they cannot edit as saved.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_library_views_by_contributor_do_not_roll_back_chart() {
+		$chart_id = $this->create_chart( 'OLD' );
+		wp_save_post_revision( $chart_id );
+		$this->replace_content_without_revision( $chart_id, 'NEW' );
+
+		wp_set_current_user( $this->contributor_id );
+		$this->view_library();
+		$this->view_library();
+
+		$this->assertSame( 'NEW', $this->content_of( $chart_id ) );
+		$this->assertCount( 1, wp_get_post_revisions( $chart_id ) );
+	}
+
+	/**
+	 * A library view by a user who can edit the chart discards an abandoned edit and its snapshots.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_library_view_by_editor_discards_abandoned_edit() {
+		$chart_id = $this->create_chart( 'SAVED' );
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'UNSAVED' );
+
+		$this->view_library();
+
+		$this->assertSame( 'SAVED', $this->content_of( $chart_id ) );
+		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
+	}
+
+	/**
+	 * A library view by a contributor keeps another user's edit in progress.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_library_view_by_contributor_keeps_edit_in_progress() {
+		$chart_id = $this->create_chart( 'SAVED' );
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'IN-PROGRESS' );
+
+		wp_set_current_user( $this->contributor_id );
+		$this->view_library();
+
+		$this->assertSame( 'IN-PROGRESS', $this->content_of( $chart_id ) );
+		$this->assertCount( 2, wp_get_post_revisions( $chart_id ) );
+	}
+
+	/**
+	 * A visitor's page render keeps an edit in progress.
+	 */
+	public function test_page_render_does_not_undo_edit_in_progress() {
+		$chart_id = $this->create_chart( 'SAVED' );
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'IN-PROGRESS' );
+
+		wp_set_current_user( 0 );
+		do_shortcode( '[visualizer id="' . $chart_id . '"]' );
+
+		$this->assertSame( 'IN-PROGRESS', $this->content_of( $chart_id ) );
+		$this->assertCount( 2, wp_get_post_revisions( $chart_id ) );
+	}
+
+	/**
+	 * Cancelling an edit returns to the chart as it was when the editor opened, not to an older snapshot.
+	 */
+	public function test_editor_cancel_restores_state_from_editor_open() {
+		$chart_id = $this->create_chart( 'OLD' );
+		wp_save_post_revision( $chart_id );
+		$this->replace_content_without_revision( $chart_id, 'NEW' );
+
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'UNSAVED' );
+		$this->chart_module()->undoRevisions( $chart_id, true );
+
+		$this->assertSame( 'NEW', $this->content_of( $chart_id ) );
+		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
+	}
+
+	/**
+	 * Discarding an edit also discards a render cached while the edit was open.
+	 */
+	public function test_discarded_edit_is_not_served_from_cache() {
+		$chart_id = $this->create_chart( 'SAVED' );
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'UNSAVED' );
+		$this->render_as_visitor( $chart_id );
+		$this->assertNotFalse( get_transient( $this->cache_key( $chart_id ) ) );
+
+		$this->chart_module()->undoRevisions( $chart_id, true );
+		$this->render_as_visitor( $chart_id );
+
+		$cached = get_transient( $this->cache_key( $chart_id ) );
+		$this->assertSame( $this->rows( 'SAVED' ), $cached['chart']->post_content );
+	}
+
+	/**
+	 * Saving an edit keeps it and leaves no snapshot behind.
+	 */
+	public function test_editor_save_keeps_edit_and_leaves_no_revision() {
+		$chart_id = $this->create_chart( 'OLD' );
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'EDITED' );
+		$this->chart_module()->undoRevisions( $chart_id, false );
+
+		$this->assertSame( 'EDITED', $this->content_of( $chart_id ) );
+		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
+	}
+
+	/**
+	 * Deleting a chart clears its cached render.
+	 */
+	public function test_delete_clears_chart_cache() {
+		$chart_id = $this->create_chart( 'ROW' );
+		$this->render_as_visitor( $chart_id );
+		$this->assertNotFalse( get_transient( $this->cache_key( $chart_id ) ) );
+
+		wp_delete_post( $chart_id, true );
+
+		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
+		$this->assertSame( '', $this->render_as_visitor( $chart_id ) );
+	}
+
+	/**
+	 * Trashing a chart clears its cached render.
+	 */
+	public function test_trash_clears_chart_cache() {
+		$chart_id = $this->create_chart( 'ROW' );
+		$this->render_as_visitor( $chart_id );
+
+		wp_trash_post( $chart_id );
+
+		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
+	}
+
+	/**
+	 * Unpublishing a chart clears its cached render.
+	 */
+	public function test_status_change_clears_chart_cache() {
+		$chart_id = $this->create_chart( 'ROW' );
+		$this->render_as_visitor( $chart_id );
+
+		wp_update_post(
+			array(
+				'ID'          => $chart_id,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
+	}
+
+	/**
+	 * A cache entry left for a chart that no longer exists is discarded on the next render.
+	 */
+	public function test_cache_of_missing_chart_is_discarded() {
+		global $wpdb;
+		$chart_id = $this->create_chart( 'ROW' );
+		$this->render_as_visitor( $chart_id );
+		$wpdb->delete( $wpdb->posts, array( 'ID' => $chart_id ) );
+		clean_post_cache( $chart_id );
+
+		$this->assertSame( '', $this->render_as_visitor( $chart_id ) );
+		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
+	}
+
+	/**
+	 * A chart that still exists is served from its cache.
+	 */
+	public function test_existing_chart_is_served_from_cache() {
+		$chart_id = $this->create_chart( 'ROW' );
+		$this->render_as_visitor( $chart_id );
+		$cached = get_transient( $this->cache_key( $chart_id ) );
+
+		$this->assertNotSame( '', $this->render_as_visitor( $chart_id ) );
+		$this->assertEquals( $cached, get_transient( $this->cache_key( $chart_id ) ) );
+	}
+
+	/**
+	 * Library views make no remote request and do not rewrite JSON charts.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_library_view_does_not_refresh_json_charts() {
+		$chart_ids = array();
+		for ( $i = 0; $i < 3; $i++ ) {
+			$chart_ids[] = $this->create_json_chart();
+		}
+
+		wp_set_current_user( $this->admin_id );
+		$this->view_library();
+
+		$this->assertSame( 0, $this->requests );
+		foreach ( $chart_ids as $chart_id ) {
+			$this->assertSame( 'STORED', $this->content_of( $chart_id ) );
+		}
+	}
+
+	/**
+	 * A JSON chart saved as one-time is not fetched on view.
+	 */
+	public function test_one_time_json_chart_is_not_refreshed_on_view() {
+		$chart_id = $this->create_json_chart( '-1' );
+
+		$this->refresh( $chart_id );
+
+		$this->assertSame( 0, $this->requests );
+		$this->assertSame( 'STORED', $this->content_of( $chart_id ) );
+	}
+
+	/**
+	 * A live JSON chart is fetched at most once per interval, however often it is viewed.
+	 *
+	 * @dataProvider live_schedules
+	 * @param string|null $schedule Stored schedule, or null for none.
+	 */
+	public function test_live_json_chart_is_refreshed_once_per_interval( $schedule ) {
+		$chart_id = $this->create_json_chart( $schedule );
+
+		$this->refresh( $chart_id );
+		$after_first = $this->requests;
+		$this->refresh( $chart_id );
+		$this->refresh( $chart_id );
+
+		$this->assertGreaterThan( 0, $after_first );
+		$this->assertSame( $after_first, $this->requests );
+		$this->assertNotSame( 'STORED', $this->content_of( $chart_id ) );
+	}
+
+	/**
+	 * Schedules that mean a live chart.
+	 *
+	 * @return array[]
+	 */
+	public function live_schedules() {
+		return array(
+			'no schedule'   => array( null ),
+			'legacy live 0' => array( '0' ),
+		);
+	}
+
+	/**
+	 * The live refresh interval can be changed with a filter.
+	 */
+	public function test_live_json_refresh_interval_is_filterable() {
+		$chart_id = $this->create_json_chart();
+		$filter   = function ( $seconds, $id ) use ( $chart_id ) {
+			$this->assertSame( 10 * MINUTE_IN_SECONDS, $seconds );
+			$this->assertSame( $chart_id, $id );
+			return 0;
+		};
+		add_filter( 'visualizer_json_live_refresh_interval', $filter, 10, 2 );
+
+		$this->refresh( $chart_id );
+		$after_first = $this->requests;
+		$this->refresh( $chart_id );
+
+		remove_filter( 'visualizer_json_live_refresh_interval', $filter, 10 );
+		$this->assertGreaterThan( 0, $after_first );
+		$this->assertSame( 2 * $after_first, $this->requests );
+	}
+
+	/**
+	 * A forced (scheduled) refresh fetches even inside the live interval.
+	 */
+	public function test_forced_refresh_ignores_live_interval() {
+		$chart_id = $this->create_json_chart();
+		$this->refresh( $chart_id );
+		$after_first = $this->requests;
+
+		$this->refresh( $chart_id, true );
+
+		$this->assertGreaterThan( $after_first, $this->requests );
+	}
+
+	/**
+	 * A live refresh clears the chart cache, so the next render shows the new rows.
+	 */
+	public function test_live_refresh_clears_chart_cache() {
+		$chart_id = $this->create_json_chart();
+		set_transient( $this->cache_key( $chart_id ), array( 'chart' => get_post( $chart_id ) ) );
+
+		$this->refresh( $chart_id );
+
+		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
+	}
+
+	/**
+	 * Repeated page renders of a live JSON chart fetch it once.
+	 */
+	public function test_page_renders_fetch_live_json_chart_once() {
+		$chart_id = $this->create_json_chart();
+		$this->render_as_visitor( $chart_id );
+		$after_first = $this->requests;
+		$this->render_as_visitor( $chart_id );
+		$this->render_as_visitor( $chart_id );
+
+		$this->assertGreaterThan( 0, $after_first );
+		$this->assertSame( $after_first, $this->requests );
+	}
+
+	/**
+	 * A refresh claimed by another request is honoured, even when this request's option cache has not seen it.
+	 */
+	public function test_live_refresh_claimed_elsewhere_is_honoured() {
+		global $wpdb;
+		$chart_id = $this->create_json_chart();
+		$name     = $this->claim_name( $chart_id );
+		get_option( $name );
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => $name,
+				'option_value' => (string) ( time() + 300 ),
+				'autoload'     => 'off',
+			)
+		);
+
+		$this->refresh( $chart_id );
+
+		$this->assertSame( 0, $this->requests );
+	}
+
+	/**
+	 * An expired claim is taken over by one view, which starts a new interval.
+	 */
+	public function test_expired_live_refresh_claim_is_taken_once() {
+		global $wpdb;
+		$chart_id = $this->create_json_chart();
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => $this->claim_name( $chart_id ),
+				'option_value' => (string) ( time() - 1 ),
+				'autoload'     => 'off',
+			)
+		);
+
+		$this->refresh( $chart_id );
+		$after_first = $this->requests;
+		$this->refresh( $chart_id );
+
+		$this->assertGreaterThan( 0, $after_first );
+		$this->assertSame( $after_first, $this->requests );
+	}
+
+	/**
+	 * When another request takes over an expired claim first, this view does not refresh.
+	 */
+	public function test_expired_live_refresh_claim_lost_to_another_request() {
+		global $wpdb;
+		$chart_id = $this->create_json_chart();
+		$name     = $this->claim_name( $chart_id );
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => $name,
+				'option_value' => (string) ( time() - 1 ),
+				'autoload'     => 'off',
+			)
+		);
+		// The other request updates the row between this view's read and its update.
+		$raced = false;
+		$race  = function ( $query ) use ( &$raced, $name, $wpdb ) {
+			if ( ! $raced && 0 === strpos( $query, 'UPDATE' ) && false !== strpos( $query, $name ) ) {
+				$raced = true;
+				$wpdb->update( $wpdb->options, array( 'option_value' => (string) ( time() + 300 ) ), array( 'option_name' => $name ) );
+			}
+			return $query;
+		};
+		add_filter( 'query', $race );
+
+		$this->refresh( $chart_id );
+
+		remove_filter( 'query', $race );
+		$this->assertTrue( $raced );
+		$this->assertSame( 0, $this->requests );
+	}
+
+	/**
+	 * Deleting a chart removes its live refresh claim.
+	 */
+	public function test_delete_removes_live_refresh_claim() {
+		global $wpdb;
+		$chart_id = $this->create_json_chart();
+		$this->refresh( $chart_id );
+
+		wp_delete_post( $chart_id, true );
+
+		$this->assertNull( $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $this->claim_name( $chart_id ) ) ) );
+	}
+
+	/**
+	 * A schedule list saved with a One-time chart in it, as a scheduler that read the list
+	 * before the switch would save it, keeps the chart out.
+	 *
+	 * @dataProvider existing_schedule_lists
+	 * @param bool $exists Whether the list is stored before the save.
+	 */
+	public function test_json_schedule_list_drops_one_time_charts( $exists ) {
+		$one_time  = $this->create_json_chart( '-1' );
+		$scheduled = $this->create_json_chart( '1' );
+		delete_option( Visualizer_Plugin::CF_JSON_SCHEDULE );
+		if ( $exists ) {
+			update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array( $scheduled => 1 ) );
+		}
+
+		update_option(
+			Visualizer_Plugin::CF_JSON_SCHEDULE,
+			array(
+				$one_time  => time() - HOUR_IN_SECONDS,
+				$scheduled => 2,
+			)
+		);
+
+		$this->assertSame( array( $scheduled => 2 ), get_option( Visualizer_Plugin::CF_JSON_SCHEDULE ) );
+	}
+
+	/**
+	 * A One-time chart already stored in the schedule list is not handed to the scheduler that reads it.
+	 */
+	public function test_json_schedule_list_hides_stored_one_time_charts() {
+		global $wpdb;
+		$one_time  = $this->create_json_chart( '-1' );
+		$scheduled = $this->create_json_chart( '1' );
+		delete_option( Visualizer_Plugin::CF_JSON_SCHEDULE );
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => Visualizer_Plugin::CF_JSON_SCHEDULE,
+				'option_value' => serialize(
+					array(
+						$one_time  => 1,
+						$scheduled => 2,
+					)
+				),
+				'autoload'     => 'off',
+			)
+		);
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_cache_delete( Visualizer_Plugin::CF_JSON_SCHEDULE, 'options' );
+
+		$this->assertSame( array( $scheduled => 2 ), get_option( Visualizer_Plugin::CF_JSON_SCHEDULE ) );
+	}
+
+	/**
+	 * Whether the schedule list exists before it is saved.
+	 *
+	 * @return array[]
+	 */
+	public function existing_schedule_lists() {
+		return array(
+			'stored list' => array( true ),
+			'new list'    => array( false ),
+		);
+	}
+
+	/**
+	 * Viewing a remote CSV chart does not start the scheduled import.
+	 */
+	public function test_view_does_not_start_scheduled_import() {
+		$chart_id = $this->create_chart( 'STORED' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, 'Visualizer_Source_Csv_Remote' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_URL, 'http://93.184.216.34/data.csv' );
+		$imports = 0;
+		$counter = function () use ( &$imports ) {
+			$imports++;
+		};
+		add_action( 'visualizer_schedule_import', $counter );
+
+		$this->refresh( $chart_id );
+		$this->render_as_visitor( $chart_id );
+		$on_view = $imports;
+		$this->refresh( $chart_id, true );
+
+		remove_action( 'visualizer_schedule_import', $counter );
+		$this->assertSame( 0, $on_view );
+		$this->assertSame( 1, $imports );
+	}
+
+	/**
+	 * Choosing One-time in the schedule select stores it, so the chart is not refreshed on view.
+	 */
+	public function test_set_json_schedule_stores_one_time() {
+		$chart_id = $this->create_json_chart( '24' );
+		update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array( $chart_id => time() ) );
+		wp_set_current_user( $this->admin_id );
+		$_POST = array(
+			'security' => wp_create_nonce( Visualizer_Plugin::ACTION_JSON_SET_SCHEDULE . Visualizer_Plugin::VERSION ),
+			'chart'    => (string) $chart_id,
+			'time'     => '-1',
+		);
+
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_JSON_SET_SCHEDULE );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		}
+
+		$this->assertSame( '-1', get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true ) );
+		$this->assertArrayNotHasKey( $chart_id, (array) get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() ) );
+	}
+
+	/**
+	 * Saving a JSON import as One-time stores it, so the chart is not refreshed on view.
+	 */
+	public function test_set_json_data_stores_one_time() {
+		$chart_id = $this->create_json_chart( '1' );
+		update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array( $chart_id => time() ) );
+		wp_set_current_user( $this->admin_id );
+		$_GET  = array(
+			'chart' => (string) $chart_id,
+		);
+		$_POST = array(
+			'security' => wp_create_nonce( Visualizer_Plugin::ACTION_JSON_SET_DATA . Visualizer_Plugin::VERSION ),
+			'url'      => self::JSON_URL,
+			'root'     => 'root',
+			'method'   => 'GET',
+			'header'   => array( 'total' ),
+			'type'     => array( 'total' => 'number' ),
+			'time'     => '-1',
+		);
+
+		ob_start();
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_JSON_SET_DATA );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		} catch ( WPAjaxDieStopException $e ) {
+			unset( $e );
+		}
+		ob_end_clean();
+
+		$this->assertSame( '-1', get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true ) );
+		$this->assertArrayNotHasKey( $chart_id, (array) get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() ) );
+	}
+
+	/**
+	 * Creates a published chart owned by the administrator.
+	 *
+	 * @param string $content Chart content.
+	 * @return int
+	 */
+	private function create_chart( $content ) {
+		$chart_id = self::factory()->post->create(
+			array(
+				'post_type'    => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'  => 'publish',
+				'post_author'  => $this->admin_id,
+				'post_title'   => 'Chart',
+				'post_content' => wp_slash( $this->rows( $content ) ),
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'pie' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'GoogleCharts' );
+		update_post_meta(
+			$chart_id,
+			Visualizer_Plugin::CF_SERIES,
+			array(
+				array(
+					'label' => 'total',
+					'type'  => 'number',
+				),
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, array() );
+		return $chart_id;
+	}
+
+	/**
+	 * Creates a JSON chart with stored rows.
+	 *
+	 * @param string|null $schedule Stored schedule, or null for none.
+	 * @return int
+	 */
+	private function create_json_chart( $schedule = null ) {
+		$chart_id = $this->create_chart( 'STORED' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, 'Visualizer_Source_Json' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, self::JSON_URL );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_ROOT, 'root' );
+		if ( null !== $schedule ) {
+			update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, $schedule );
+		}
+		return $chart_id;
+	}
+
+	/**
+	 * Changes a chart's rows the way the schedules and abilities do, without a revision.
+	 *
+	 * @param int    $chart_id Chart ID.
+	 * @param string $content  New content.
+	 */
+	private function replace_content_without_revision( $chart_id, $content ) {
+		global $wpdb;
+		$wpdb->update( $wpdb->posts, array( 'post_content' => $this->rows( $content ) ), array( 'ID' => $chart_id ) );
+		clean_post_cache( $chart_id );
+	}
+
+	/**
+	 * Opens the chart in the classic editor, which takes the snapshot of the saved chart.
+	 *
+	 * @param int $chart_id Chart ID.
+	 */
+	private function open_editor( $chart_id ) {
+		$this->chart_module()->handleExistingRevisions( $chart_id, get_post( $chart_id ) );
+	}
+
+	/**
+	 * The chart module, which runs the classic editor.
+	 *
+	 * @return Visualizer_Module_Chart
+	 */
+	private function chart_module() {
+		return Visualizer_Plugin::instance()->getModule( Visualizer_Module_Chart::NAME );
+	}
+
+	/**
+	 * Changes the chart's rows from inside the editor, which writes them straight away.
+	 *
+	 * @param int    $chart_id Chart ID.
+	 * @param string $content  New content.
+	 */
+	private function edit_in_editor( $chart_id, $content ) {
+		wp_update_post(
+			array(
+				'ID'           => $chart_id,
+				'post_content' => wp_slash( $this->rows( $content ) ),
+			)
+		);
+	}
+
+	/**
+	 * Renders the chart library page.
+	 *
+	 * getQuery() keeps its WP_Query for the whole PHP process, so tests that call this run in a separate process.
+	 */
+	private function view_library() {
+		$_GET = array();
+		ob_start();
+		Visualizer_Plugin::instance()->getModule( Visualizer_Module_Admin::NAME )->renderLibraryPage();
+		ob_end_clean();
+	}
+
+	/**
+	 * Renders the shortcode as a logged-out visitor.
+	 *
+	 * @param int $chart_id Chart ID.
+	 * @return string
+	 */
+	private function render_as_visitor( $chart_id ) {
+		$user = get_current_user_id();
+		wp_set_current_user( 0 );
+		$html = do_shortcode( '[visualizer id="' . $chart_id . '"]' );
+		wp_set_current_user( $user );
+		return $html;
+	}
+
+	/**
+	 * Runs the chart refresh that views and schedules use.
+	 *
+	 * @param int  $chart_id Chart ID.
+	 * @param bool $force    Whether this is a scheduled (forced) refresh.
+	 */
+	private function refresh( $chart_id, $force = false ) {
+		apply_filters( 'visualizer_schedule_refresh_chart', get_post( $chart_id ), $chart_id, $force );
+	}
+
+	/**
+	 * Stored chart rows with one row whose first cell is a label.
+	 *
+	 * @param string $label First cell.
+	 * @return string
+	 */
+	private function rows( $label ) {
+		return serialize( array( array( $label ) ) );
+	}
+
+	/**
+	 * Reads the first cell of a chart's stored rows.
+	 *
+	 * @param int $chart_id Chart ID.
+	 * @return string
+	 */
+	private function content_of( $chart_id ) {
+		clean_post_cache( $chart_id );
+		$rows = maybe_unserialize( get_post_field( 'post_content', $chart_id, 'raw' ) );
+		return is_array( $rows ) && isset( $rows[0][0] ) ? (string) $rows[0][0] : '';
+	}
+
+	/**
+	 * The option that holds the live refresh claim of a chart.
+	 *
+	 * @param int $chart_id Chart ID.
+	 * @return string
+	 */
+	private function claim_name( $chart_id ) {
+		return Visualizer_Module_Setup::JSON_LIVE_REFRESH_CLAIM . $chart_id;
+	}
+
+	/**
+	 * The render cache key of a chart.
+	 *
+	 * @param int $chart_id Chart ID.
+	 * @return string
+	 */
+	private function cache_key( $chart_id ) {
+		return Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id;
+	}
+}

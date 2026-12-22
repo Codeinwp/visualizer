@@ -352,15 +352,6 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 			return '';
 		}
 
-		// in case revisions exist (skip D3 charts to avoid reverting AI data).
-		$chart_library = get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_LIBRARY, true );
-		if ( 'd3' !== $chart_library ) {
-			$revisions = $this->undoRevisions( $chart->ID, true );
-			if ( true === $revisions ) {
-				$chart = get_post( $chart->ID );
-			}
-		}
-
 		$id = 'visualizer-' . $atts['id'];
 		$defaultClass   = 'visualizer-front';
 		$class = apply_filters( Visualizer_Plugin::FILTER_CHART_WRAPPER_CLASS, $atts['class'], $atts['id'] );
@@ -744,7 +735,12 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		// Get chart from cache.
 		$chart = get_transient( $cache_key );
 		if ( $chart ) {
-			return $chart;
+			if ( Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ) {
+				return $chart;
+			}
+			// The chart was deleted after it was cached.
+			delete_transient( $cache_key );
+			return false;
 		}
 
 		// Get chart by ID.

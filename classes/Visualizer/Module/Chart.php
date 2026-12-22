@@ -128,16 +128,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to perform this action.', 'visualizer' ) ), 403 );
 		}
 
-		$time = filter_input(
-			INPUT_POST,
-			'time',
-			FILTER_VALIDATE_INT,
-			array(
-				'options' => array(
-					'min_range' => -1,
-				),
-			)
-		);
+		$time = self::posted_json_schedule();
 
 		if ( Visualizer_Module::is_pro() ) {
 			$is_woocommerce_report = isset( $_POST['is_woocommerce_report'] ) ? filter_var( wp_unslash( $_POST['is_woocommerce_report'] ), FILTER_VALIDATE_BOOLEAN ) : false;
@@ -161,8 +152,47 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			$schedules              = get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() );
 			$schedules[ $chart_id ] = time() + $time * HOUR_IN_SECONDS;
 			update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, $schedules );
+		} elseif ( -1 === $time ) {
+			self::store_one_time_json_schedule( $chart_id );
 		}
 		wp_send_json_success();
+	}
+
+	/**
+	 * Reads the posted refresh interval of a JSON chart, in hours.
+	 *
+	 * @return int|false|null The interval, -1 for One-time, false when invalid, or null when not posted.
+	 */
+	private static function posted_json_schedule() {
+		if ( ! isset( $_POST['time'] ) ) {
+			return null;
+		}
+		return filter_var(
+			wp_unslash( $_POST['time'] ),
+			FILTER_VALIDATE_INT,
+			array(
+				'options' => array(
+					'min_range' => -1,
+				),
+			)
+		);
+	}
+
+	/**
+	 * Stores One-time as the schedule of a JSON chart, so it is not refreshed on view.
+	 *
+	 * The chart also leaves the schedule list, so a scheduler never picks it up again.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return void
+	 */
+	private static function store_one_time_json_schedule( $chart_id ) {
+		add_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, -1 );
+		$schedules = get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() );
+		if ( is_array( $schedules ) && isset( $schedules[ $chart_id ] ) ) {
+			unset( $schedules[ $chart_id ] );
+			update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, $schedules );
+		}
 	}
 
 	/**
@@ -313,21 +343,14 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			}
 		}
 
-		$time = filter_input(
-			INPUT_POST,
-			'time',
-			FILTER_VALIDATE_INT,
-			array(
-				'options' => array(
-					'min_range' => -1,
-				),
-			)
-		);
+		$time = self::posted_json_schedule();
 
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE );
 
 		if ( -1 < $time ) {
 			add_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, $time );
+		} elseif ( -1 === $time ) {
+			self::store_one_time_json_schedule( $chart_id );
 		}
 
 		// delete other source specific parameters.

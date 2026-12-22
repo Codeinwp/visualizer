@@ -285,6 +285,293 @@ class Test_Visualizer_Remote_Fetch extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A host written with a trailing dot is refused before the transport runs.
+	 *
+	 * @dataProvider trailing_dot_urls
+	 * @param string $url URL under test.
+	 */
+	public function test_refuses_trailing_dot_host_before_request( $url ) {
+		$requests = 0;
+		$filter   = function ( $preempt ) use ( &$requests ) {
+			$requests++;
+			return $this->response( 200, array(), '{}' );
+		};
+		add_filter( 'pre_http_request', $filter );
+
+		$response = Visualizer_Remote_Fetch::request( $url );
+
+		remove_filter( 'pre_http_request', $filter );
+		$this->assertWPError( $response );
+		$this->assertSame( 'visualizer_invalid_remote_url', $response->get_error_code() );
+		$this->assertSame( 0, $requests );
+	}
+
+	/**
+	 * Trailing-dot URL examples.
+	 *
+	 * @return array[]
+	 */
+	public function trailing_dot_urls() {
+		return array(
+			'single dot'    => array( 'http://93.184.216.34./data.json' ),
+			'double dot'    => array( 'http://93.184.216.34../data.json' ),
+			'with port'     => array( 'http://93.184.216.34.:8080/data.json' ),
+			'https'         => array( 'https://93.184.216.34./data.json' ),
+		);
+	}
+
+	/**
+	 * A redirect to a trailing-dot host is refused before it is followed.
+	 */
+	public function test_refuses_redirect_to_trailing_dot_host() {
+		$requests = 0;
+		$filter   = function () use ( &$requests ) {
+			$requests++;
+			return $this->response( 302, array( 'location' => 'http://93.184.216.34./next.json' ) );
+		};
+		add_filter( 'pre_http_request', $filter );
+
+		$response = Visualizer_Remote_Fetch::request( 'http://93.184.216.34/start.json' );
+
+		remove_filter( 'pre_http_request', $filter );
+		$this->assertWPError( $response );
+		$this->assertSame( 'visualizer_invalid_remote_url', $response->get_error_code() );
+		$this->assertSame( 1, $requests );
+	}
+
+	/**
+	 * The remote CSV source refuses a trailing-dot host without requesting it.
+	 */
+	public function test_remote_csv_refuses_trailing_dot_host() {
+		$requests = 0;
+		$filter   = function ( $preempt, $args ) use ( &$requests ) {
+			$requests++;
+			file_put_contents( $args['filename'], "name,value\nstring,number\nrow,1\n" );
+			return $this->response( 200 );
+		};
+		add_filter( 'pre_http_request', $filter, 10, 2 );
+
+		$source = new Visualizer_Source_Csv_Remote( 'http://93.184.216.34.:8080/data.csv' );
+		$source->fetch();
+
+		remove_filter( 'pre_http_request', $filter, 10 );
+		$this->assertSame( 0, $requests );
+		$this->assertNotEmpty( $source->get_error() );
+	}
+
+	/**
+	 * The resolve entry names the host exactly as the dispatched URL writes it.
+	 */
+	public function test_pin_entry_uses_dispatched_host_text() {
+		$method = new ReflectionMethod( Visualizer_Remote_Fetch::class, 'pin_validated_addresses' );
+		$method->setAccessible( true );
+		$pin = $method->invoke( null, 'https://Data.Example.COM/data.json', array( '93.184.216.34' ), '8.0.0' );
+
+		$this->assertIsCallable( $pin );
+		$reflection = new ReflectionFunction( $pin );
+		$this->assertSame( 'Data.Example.COM:443:93.184.216.34', $reflection->getStaticVariables()['entry'] );
+		remove_action( 'http_api_curl', $pin );
+	}
+
+	/**
+	 * The connection check accepts a response from a validated address.
+	 *
+	 * @dataProvider validated_connections
+	 * @param string[] $ips        Validated addresses.
+	 * @param string   $primary_ip Address cURL connected to.
+	 */
+	public function test_connection_check_accepts_validated_address( $ips, $primary_ip ) {
+		$checks   = $this->register_connection_check( $ips );
+		$requests = $this->start_request( $ips );
+		$headers  = '';
+		$info     = array( 'primary_ip' => $primary_ip );
+
+		$requests->dispatch( 'curl.after_request', array( &$headers, &$info ) );
+
+		$this->remove_connection_check( $checks );
+		$this->assertSame( '', $headers );
+	}
+
+	/**
+	 * Connections that match a validated address.
+	 *
+	 * @return array[]
+	 */
+	public function validated_connections() {
+		return array(
+			'ipv4'                 => array( array( '93.184.216.34' ), '93.184.216.34' ),
+			'second address'       => array( array( '93.184.216.34', '93.184.216.35' ), '93.184.216.35' ),
+			'ipv6 other notation'  => array( array( '2606:2800:220:1:248:1893:25c8:1946' ), '2606:2800:0220:0001:0248:1893:25C8:1946' ),
+		);
+	}
+
+	/**
+	 * The connection check refuses a response from any other address, or without one,
+	 * and leaves no WordPress action marked as running.
+	 *
+	 * @dataProvider unvalidated_connections
+	 * @param array<string, mixed> $info cURL transfer information.
+	 */
+	public function test_connection_check_refuses_other_address( $info ) {
+		$checks   = $this->register_connection_check( array( '93.184.216.34' ) );
+		$requests = $this->start_request( array( '93.184.216.34' ) );
+		$headers  = 'HTTP/1.1 200 OK';
+		$error    = null;
+
+		try {
+			$requests->dispatch( 'curl.after_request', array( &$headers, &$info ) );
+		} catch ( Exception $e ) {
+			$error = $e;
+		}
+
+		$this->remove_connection_check( $checks );
+		$this->assertInstanceOf( $this->requests_exception_class(), $error );
+		$this->assertFalse( doing_action( 'requests-curl.after_request' ) );
+	}
+
+	/**
+	 * Connections that do not match a validated address.
+	 *
+	 * @return array[]
+	 */
+	public function unvalidated_connections() {
+		return array(
+			'loopback'   => array( array( 'primary_ip' => '127.0.0.1' ) ),
+			'empty'      => array( array( 'primary_ip' => '' ) ),
+			'no address' => array( array() ),
+		);
+	}
+
+	/**
+	 * A transport that cannot be pinned is stopped before it connects.
+	 */
+	public function test_connection_check_refuses_unpinned_transport() {
+		$checks   = $this->register_connection_check( array( '93.184.216.34' ) );
+		$requests = $this->start_request( array( '93.184.216.34' ) );
+		$error    = null;
+
+		try {
+			$requests->dispatch( 'fsockopen.before_request' );
+		} catch ( Exception $e ) {
+			$error = $e;
+		}
+
+		$this->remove_connection_check( $checks );
+		$this->assertInstanceOf( $this->requests_exception_class(), $error );
+		$this->assertFalse( doing_action( 'requests-fsockopen.before_request' ) );
+	}
+
+	/**
+	 * Requests dispatched while the check is not registered are not checked.
+	 */
+	public function test_connection_check_leaves_other_requests_alone() {
+		$requests = $this->start_request( array( '93.184.216.34' ) );
+		$headers  = '';
+		$info     = array( 'primary_ip' => '127.0.0.1' );
+
+		$requests->dispatch( 'curl.after_request', array( &$headers, &$info ) );
+		$requests->dispatch( 'fsockopen.before_request' );
+
+		$this->assertSame( '', $headers );
+	}
+
+	/**
+	 * A request sent through a proxy connects to the proxy, so the connection check is not registered.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_connection_check_is_skipped_through_proxy() {
+		define( 'WP_PROXY_HOST', '192.0.2.10' );
+		define( 'WP_PROXY_PORT', '3128' );
+
+		$method = new ReflectionMethod( Visualizer_Remote_Fetch::class, 'check_connected_address' );
+		$method->setAccessible( true );
+
+		$this->assertSame( array(), $method->invoke( null, 'http://93.184.216.34/data.json', array( '93.184.216.34' ) ) );
+	}
+
+	/**
+	 * The connection check is registered only while the request dispatches.
+	 */
+	public function test_connection_check_is_active_only_during_dispatch() {
+		$active_during = null;
+		$filter        = function () use ( &$active_during ) {
+			$active_during = has_action( 'requests-requests.before_request' );
+			return $this->response( 200 );
+		};
+		add_filter( 'pre_http_request', $filter );
+
+		$response = Visualizer_Remote_Fetch::request( 'http://93.184.216.34/data.json' );
+
+		remove_filter( 'pre_http_request', $filter );
+		$this->assertNotWPError( $response );
+		$this->assertNotFalse( $active_during );
+		$this->assertFalse( has_action( 'requests-requests.before_request' ) );
+	}
+
+	/**
+	 * Registers the connection check for a set of validated addresses.
+	 *
+	 * @param string[] $ips Validated addresses.
+	 * @return array<string, callable>
+	 */
+	private function register_connection_check( $ips ) {
+		$method = new ReflectionMethod( Visualizer_Remote_Fetch::class, 'check_connected_address' );
+		$method->setAccessible( true );
+		$checks = $method->invoke( null, $this->url_for( $ips ), $ips );
+		$this->assertIsArray( $checks );
+		return $checks;
+	}
+
+	/**
+	 * Starts a request the way the WordPress HTTP API does, and returns its Requests hooks.
+	 *
+	 * @param string[] $ips Validated addresses.
+	 * @return WP_HTTP_Requests_Hooks
+	 */
+	private function start_request( $ips ) {
+		$url      = $this->url_for( $ips );
+		$requests = new WP_HTTP_Requests_Hooks( $url, array() );
+		$headers  = array();
+		$data     = array();
+		$type     = 'GET';
+		$options  = array( 'hooks' => $requests );
+		$requests->dispatch( 'requests.before_request', array( &$url, &$headers, &$data, &$type, &$options ) );
+		return $requests;
+	}
+
+	/**
+	 * Builds the URL of the first validated address.
+	 *
+	 * @param string[] $ips Validated addresses.
+	 * @return string
+	 */
+	private function url_for( $ips ) {
+		return 'http://' . ( false !== strpos( $ips[0], ':' ) ? '[' . $ips[0] . ']' : $ips[0] ) . '/data.json';
+	}
+
+	/**
+	 * Removes a registered connection check.
+	 *
+	 * @param array<string, callable> $checks Hooks returned by the check.
+	 */
+	private function remove_connection_check( $checks ) {
+		foreach ( $checks as $hook => $callback ) {
+			remove_action( $hook, $callback );
+		}
+	}
+
+	/**
+	 * The exception class the WordPress HTTP API turns into an error.
+	 *
+	 * @return string
+	 */
+	private function requests_exception_class() {
+		return class_exists( 'WpOrg\Requests\Exception' ) ? 'WpOrg\Requests\Exception' : 'Requests_Exception';
+	}
+
+	/**
 	 * JSON imports retain the established extended request methods.
 	 *
 	 * @dataProvider extended_json_request_methods
