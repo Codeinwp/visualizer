@@ -299,11 +299,50 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 	public function test_schedule_save_keeps_marker_for_user_without_report_access() {
 		$this->log_in( false );
 		$chart_id = $this->create_chart( true );
+
+		$this->save_schedule( $chart_id, 'false' );
+
+		$this->assertTrue( $this->is_marked( $chart_id ) );
+	}
+
+	/**
+	 * A schedule save in the WooCommerce tab stores no rows, so it marks a chart only when its stored rows come from a report.
+	 */
+	public function test_report_schedule_save_marks_only_report_rows() {
+		$user_id  = $this->log_in( true );
+		$chart_id = $this->create_chart();
+
+		$this->save_schedule( $chart_id, 'true' );
+		$this->assertFalse( $this->is_marked( $chart_id ), 'A chart that still shows feed rows must stay visible.' );
+		$this->assertSame( $user_id, (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
+
+		// A leftover WooCommerce tab value or a report address alone does not make the stored rows a report's.
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, 'sales' );
+		$this->save_schedule( $chart_id, 'true' );
+		$this->assertFalse( $this->is_marked( $chart_id ) );
+		delete_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, self::REPORT_URL );
+		$this->save_schedule( $chart_id, 'true' );
+		$this->assertFalse( $this->is_marked( $chart_id ) );
+
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, 'sales' );
+		$this->save_schedule( $chart_id, 'true' );
+		$this->assertTrue( $this->is_marked( $chart_id ) );
+	}
+
+	/**
+	 * Save the JSON schedule of a chart from the chart editor.
+	 *
+	 * @param int    $chart_id  The chart ID.
+	 * @param string $is_report Whether the save comes from the WooCommerce tab, as the editor posts it.
+	 * @return void
+	 */
+	private function save_schedule( $chart_id, $is_report ) {
 		add_filter( 'visualizer_is_pro', '__return_true' );
 		$_POST    = array(
 			'chart'                 => $chart_id,
 			'time'                  => '1',
-			'is_woocommerce_report' => 'false',
+			'is_woocommerce_report' => $is_report,
 			'security'              => wp_create_nonce( Visualizer_Plugin::ACTION_JSON_SET_SCHEDULE . Visualizer_Plugin::VERSION ),
 		);
 		$_REQUEST = $_POST;
@@ -313,8 +352,9 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 			unset( $e );
 		}
 		remove_filter( 'visualizer_is_pro', '__return_true' );
-
-		$this->assertTrue( $this->is_marked( $chart_id ) );
+		$response             = json_decode( $this->_last_response, true );
+		$this->_last_response = '';
+		$this->assertTrue( $response['success'] );
 	}
 
 	/**

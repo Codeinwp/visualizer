@@ -137,7 +137,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				if ( ! current_user_can( 'view_woocommerce_reports' ) ) {
 					wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to access WooCommerce reports.', 'visualizer' ) ), 403 );
 				}
-				update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+				// A schedule save stores no rows, so it marks the chart only when its stored rows come from a report, as a refresh does.
+				$report = new Visualizer_Source_Json( array( 'url' => get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true ) ) );
+				if ( ! empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, true ) ) && $report->isWooCommerceReport() ) {
+					update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+				}
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
 			} elseif ( current_user_can( 'view_woocommerce_reports' ) ) {
 				// The stored rows still come from the report, so the marker stays for a user who cannot view reports.
