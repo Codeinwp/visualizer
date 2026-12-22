@@ -153,7 +153,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			$schedules[ $chart_id ] = time() + $time * HOUR_IN_SECONDS;
 			update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, $schedules );
 		} elseif ( -1 === $time ) {
-			self::store_one_time_json_schedule( $chart_id );
+			// Stored so the chart is not refreshed on view; Setup keeps it out of the schedule list.
+			add_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, -1 );
 		}
 		wp_send_json_success();
 	}
@@ -176,23 +177,6 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				),
 			)
 		);
-	}
-
-	/**
-	 * Stores One-time as the schedule of a JSON chart, so it is not refreshed on view.
-	 *
-	 * The chart also leaves the schedule list, so a scheduler never picks it up again.
-	 *
-	 * @param int $chart_id The chart ID.
-	 * @return void
-	 */
-	private static function store_one_time_json_schedule( $chart_id ) {
-		add_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, -1 );
-		$schedules = get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() );
-		if ( is_array( $schedules ) && isset( $schedules[ $chart_id ] ) ) {
-			unset( $schedules[ $chart_id ] );
-			update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, $schedules );
-		}
 	}
 
 	/**
@@ -350,7 +334,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		if ( -1 < $time ) {
 			add_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, $time );
 		} elseif ( -1 === $time ) {
-			self::store_one_time_json_schedule( $chart_id );
+			// Stored so the chart is not refreshed on view; Setup keeps it out of the schedule list.
+			add_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, -1 );
 		}
 
 		// delete other source specific parameters.

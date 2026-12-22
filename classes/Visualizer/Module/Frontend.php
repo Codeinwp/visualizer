@@ -746,6 +746,12 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		// Get chart by ID.
 		$chart = get_post( $chart_id );
 		if ( $chart && Visualizer_Plugin::CPT_VISUALIZER === $chart->post_type ) {
+			// The classic editor writes an edit before it is saved; show the rows saved before it.
+			$snapshot = $this->getUnsavedEditSnapshot( $chart->ID );
+			if ( $snapshot ) {
+				$chart               = clone $chart;
+				$chart->post_content = $snapshot->post_content;
+			}
 			$settings              = get_post_meta( $chart->ID, Visualizer_Plugin::CF_SETTINGS, true );
 			$series                = get_post_meta( $chart->ID, Visualizer_Plugin::CF_SERIES, true );
 			$is_woocommerce_report = get_post_meta( $chart->ID, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
@@ -766,8 +772,10 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 				'is_woocommerce_report' => $is_woocommerce_report,
 			);
 
-			// Put the results in a transient. Expire after 12 hours.
-			set_transient( $cache_key, $chart_data, apply_filters( Visualizer_Plugin::FILTER_HANDLE_CACHE_EXPIRATION_TIME, 12 * HOUR_IN_SECONDS ) );
+			// Put the results in a transient. Expire after 12 hours. An open edit is not cached, so its end shows at once.
+			if ( ! $snapshot ) {
+				set_transient( $cache_key, $chart_data, apply_filters( Visualizer_Plugin::FILTER_HANDLE_CACHE_EXPIRATION_TIME, 12 * HOUR_IN_SECONDS ) );
+			}
 			return $chart_data;
 		}
 

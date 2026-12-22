@@ -80,6 +80,24 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * A library view by an editor removes the snapshot left by an editor closed without changes.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_library_view_by_editor_removes_unused_snapshot() {
+		$chart_id = $this->create_chart( 'SAVED' );
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->assertCount( 1, wp_get_post_revisions( $chart_id ) );
+
+		$this->view_library();
+
+		$this->assertCount( 0, wp_get_post_revisions( $chart_id ) );
+		$this->assertSame( 'SAVED', $this->content_of( $chart_id ) );
+	}
+
+	/**
 	 * A library view by a contributor keeps a chart they cannot edit as saved.
 	 *
 	 * @runInSeparateProcess
@@ -152,6 +170,29 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * A page render during an edit shows the rows saved before it, without caching them or writing the chart.
+	 */
+	public function test_page_render_during_edit_shows_saved_rows() {
+		$chart_id = $this->create_chart( 'SAVED' );
+		wp_set_current_user( $this->admin_id );
+		$this->open_editor( $chart_id );
+		$this->edit_in_editor( $chart_id, 'UNSAVED' );
+
+		$shown  = null;
+		$filter = function ( $data ) use ( &$shown ) {
+			$shown = $data;
+			return $data;
+		};
+		add_filter( Visualizer_Plugin::FILTER_GET_CHART_DATA, $filter );
+		$this->render_as_visitor( $chart_id );
+		remove_filter( Visualizer_Plugin::FILTER_GET_CHART_DATA, $filter );
+
+		$this->assertSame( 'SAVED', $shown[0][0] );
+		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
+		$this->assertSame( 'UNSAVED', $this->content_of( $chart_id ) );
+	}
+
+	/**
 	 * Cancelling an edit returns to the chart as it was when the editor opened, not to an older snapshot.
 	 */
 	public function test_editor_cancel_restores_state_from_editor_open() {
@@ -169,7 +210,7 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * Discarding an edit also discards a render cached while the edit was open.
+	 * A render while an edit is open caches nothing, so the discarded rows are never served.
 	 */
 	public function test_discarded_edit_is_not_served_from_cache() {
 		$chart_id = $this->create_chart( 'SAVED' );
@@ -177,7 +218,7 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		$this->open_editor( $chart_id );
 		$this->edit_in_editor( $chart_id, 'UNSAVED' );
 		$this->render_as_visitor( $chart_id );
-		$this->assertNotFalse( get_transient( $this->cache_key( $chart_id ) ) );
+		$this->assertFalse( get_transient( $this->cache_key( $chart_id ) ) );
 
 		$this->chart_module()->undoRevisions( $chart_id, true );
 		$this->render_as_visitor( $chart_id );
@@ -338,7 +379,9 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	 */
 	public function test_live_json_refresh_interval_is_filterable() {
 		$chart_id = $this->create_json_chart();
-		$filter   = function ( $seconds, $id ) use ( $chart_id ) {
+		$calls    = 0;
+		$filter   = function ( $seconds, $id ) use ( $chart_id, &$calls ) {
+			$calls++;
 			$this->assertSame( 10 * MINUTE_IN_SECONDS, $seconds );
 			$this->assertSame( $chart_id, $id );
 			return 0;
@@ -350,6 +393,7 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 		$this->refresh( $chart_id );
 
 		remove_filter( 'visualizer_json_live_refresh_interval', $filter, 10 );
+		$this->assertSame( 2, $calls );
 		$this->assertGreaterThan( 0, $after_first );
 		$this->assertSame( 2 * $after_first, $this->requests );
 	}
@@ -627,6 +671,56 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 
 		$this->assertSame( '-1', get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true ) );
 		$this->assertArrayNotHasKey( $chart_id, (array) get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() ) );
+	}
+
+	/**
+	 * Saving a JSON source as One-time through the abilities API stores it, so a page view does not fetch it.
+	 *
+	 * @dataProvider one_time_intervals
+	 * @param array<string, mixed> $interval The refresh_interval input, or none.
+	 */
+	public function test_ability_json_source_stores_one_time( $interval ) {
+		$chart_id = $this->create_chart( 'STORED' );
+		wp_set_current_user( $this->admin_id );
+		add_filter( 'visualizer_is_pro', '__return_true' );
+		$module = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Abilities::NAME );
+
+		$result = $module->executeSetDataSource(
+			array_merge(
+				array(
+					'chart_id' => $chart_id,
+					'source'   => 'json',
+					'url'      => self::JSON_URL,
+					'mapping'  => array(
+						array(
+							'name' => 'total',
+							'type' => 'number',
+						),
+					),
+				),
+				$interval
+			)
+		);
+		remove_filter( 'visualizer_is_pro', '__return_true' );
+		$this->assertNotWPError( $result );
+		$this->assertSame( '-1', get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true ) );
+
+		$before = $this->requests;
+		$this->render_as_visitor( $chart_id );
+
+		$this->assertSame( $before, $this->requests );
+	}
+
+	/**
+	 * Inputs that mean One-time.
+	 *
+	 * @return array[]
+	 */
+	public function one_time_intervals() {
+		return array(
+			'explicit -1' => array( array( 'refresh_interval' => -1 ) ),
+			'absent'      => array( array() ),
+		);
 	}
 
 	/**
