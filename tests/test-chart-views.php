@@ -108,7 +108,7 @@ class Test_Visualizer_Chart_Views extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A view of a database chart shows the query's current columns with its rows and keeps the stored columns.
+	 * A view of a database chart shows the query's current columns with its rows, and only that view; the stored columns stay.
 	 */
 	public function test_database_view_shows_current_columns_and_keeps_the_stored_ones() {
 		$stored = array(
@@ -125,7 +125,11 @@ class Test_Visualizer_Chart_Views extends WP_UnitTestCase {
 		apply_filters( 'visualizer_schedule_refresh_chart', get_post( $this->chart_id ), $this->chart_id, false );
 		$shown = apply_filters( Visualizer_Plugin::FILTER_GET_CHART_SERIES, get_post_meta( $this->chart_id, Visualizer_Plugin::CF_SERIES, true ), $this->chart_id, 'line' );
 
+		// A later reader of the stored rows, such as the Elementor preview, gets the stored columns.
+		$later = apply_filters( Visualizer_Plugin::FILTER_GET_CHART_SERIES, get_post_meta( $this->chart_id, Visualizer_Plugin::CF_SERIES, true ), $this->chart_id, 'line' );
+
 		$this->assertSame( array( 'new_col' ), wp_list_pluck( $shown, 'label' ) );
+		$this->assertSame( array( 'old_col' ), wp_list_pluck( $later, 'label' ) );
 		$this->assertSame( $stored, get_post_meta( $this->chart_id, Visualizer_Plugin::CF_SERIES, true ) );
 	}
 

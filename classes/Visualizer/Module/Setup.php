@@ -596,7 +596,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	}
 
 	/**
-	 * Gives the columns a view read with the chart's fresh rows.
+	 * Gives the view that read the chart's fresh rows the columns it read with them.
 	 *
 	 * @param array<int, array<string, mixed>> $series   The stored series.
 	 * @param int                              $chart_id The chart ID.
@@ -604,7 +604,13 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function use_fresh_series( $series, $chart_id ) {
-		return isset( $this->fresh_series[ $chart_id ] ) ? $this->fresh_series[ $chart_id ] : $series;
+		if ( ! isset( $this->fresh_series[ $chart_id ] ) ) {
+			return $series;
+		}
+		// Only the view that read the fresh rows shows these; later readers pair the stored columns with the stored rows.
+		$fresh = $this->fresh_series[ $chart_id ];
+		unset( $this->fresh_series[ $chart_id ] );
+		return $fresh;
 	}
 
 	/**
