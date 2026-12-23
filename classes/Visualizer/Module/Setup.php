@@ -84,6 +84,8 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addAction( 'updated_post_meta', 'forget_chart_after_meta_change', null, 10, 3 );
 		$this->_addAction( 'deleted_post_meta', 'forget_chart_after_meta_change', null, 10, 3 );
 		$this->_addFilter( 'pre_update_option_' . Visualizer_Plugin::CF_JSON_SCHEDULE, 'drop_one_time_json_schedules' );
+		$this->_addFilter( 'pre_update_option_' . Visualizer_Plugin::CF_JSON_SCHEDULE, 'keep_scheduled_json_charts' );
+		$this->_addAction( 'post_updated', 'forget_error_of_replaced_rows', null, 10, 3 );
 		$this->_addFilter( 'option_' . Visualizer_Plugin::CF_JSON_SCHEDULE, 'drop_one_time_json_schedules' );
 		$this->_addFilter( 'xmlrpc_enabled', 'restrict_xmlrpc_to_readable_rows' );
 		$this->_addAction( 'added_post_meta', 'delete_image_after_query_change', null, 10, 3 );
@@ -507,6 +509,96 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	}
 
 	/**
+	 * Keeps every scheduled JSON chart that is in the stored schedule list in a list that is saved.
+	 *
+	 * A scheduler saves the list it read when its run started. A chart put back in the list in the
+	 * meantime, such as by Cancel after One-time was chosen, stays in it. A chart leaves the list only
+	 * when it is deleted, switched to One-time or has no schedule.
+	 *
+	 * @param mixed $schedules The schedule list to save, keyed by chart ID.
+	 * @return mixed
+	 */
+	public function keep_scheduled_json_charts( $schedules ) {
+		if ( ! is_array( $schedules ) ) {
+			return $schedules;
+		}
+		global $wpdb;
+		// The stored list, not the one cached when this request started.
+		$stored = maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", Visualizer_Plugin::CF_JSON_SCHEDULE ) ) );
+		if ( ! is_array( $stored ) ) {
+			return $schedules;
+		}
+		foreach ( $stored as $chart_id => $time ) {
+			if ( ! isset( $schedules[ $chart_id ] ) && self::is_scheduled_json_chart( (int) $chart_id ) ) {
+				$schedules[ $chart_id ] = $time;
+			}
+		}
+		return $schedules;
+	}
+
+	/**
+	 * Puts a scheduled JSON chart back in the schedule list, for example after a restored revision
+	 * brought its schedule back.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return void
+	 */
+	public static function keep_json_schedule_listed( $chart_id ) {
+		if ( ! self::is_scheduled_json_chart( $chart_id ) ) {
+			return;
+		}
+		$schedules = get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() );
+		$schedules = is_array( $schedules ) ? $schedules : array();
+		if ( isset( $schedules[ $chart_id ] ) ) {
+			return;
+		}
+		$hours                  = (float) get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true );
+		$schedules[ $chart_id ] = time() + (int) ( $hours * HOUR_IN_SECONDS );
+		update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, $schedules );
+	}
+
+	/**
+	 * Tells whether a chart is a JSON chart with a schedule, which the scheduler refreshes.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return bool
+	 */
+	private static function is_scheduled_json_chart( $chart_id ) {
+		if ( Visualizer_Plugin::CPT_VISUALIZER !== get_post_type( $chart_id ) || 'Visualizer_Source_Json' !== get_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, true ) ) {
+			return false;
+		}
+		$hours = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, true );
+		return is_numeric( $hours ) && (float) $hours >= 0;
+	}
+
+	/**
+	 * Deletes the stored refresh error of a chart whose rows were replaced, since it described the old rows.
+	 *
+	 * A write that keeps the rows keeps the error.
+	 *
+	 * @param int     $post_id     The post ID.
+	 * @param WP_Post $post_after  The post after the update.
+	 * @param WP_Post $post_before The post before the update.
+	 * @return void
+	 */
+	public function forget_error_of_replaced_rows( $post_id, $post_after, $post_before ) {
+		if ( Visualizer_Plugin::CPT_VISUALIZER === $post_after->post_type && $post_after->post_content !== $post_before->post_content ) {
+			delete_post_meta( $post_id, Visualizer_Plugin::CF_ERROR );
+		}
+	}
+
+	/**
+	 * Reads a chart's stored rows from the database, past any cache.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return string|null
+	 */
+	private static function stored_rows( $chart_id ) {
+		global $wpdb;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT post_content FROM {$wpdb->posts} WHERE ID = %d", $chart_id ) );
+	}
+
+	/**
 	 * Deletes the saved image of an unpublished chart that gets a post-type query.
 	 *
 	 * A restored revision brings the query and the image in any order.
@@ -596,6 +688,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$load_series = false;
 		$report_rows = false;
 		$editable    = get_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true );
+		$rows_before = null;
 		switch ( $source ) {
 			case 'Visualizer_Source_Query':
 				// check if its a live-data chart or a cached-data chart.
@@ -626,6 +719,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 					}
 				}
 
+				$rows_before = self::stored_rows( $chart_id );
 				$url        = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true );
 				$root       = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_ROOT, true );
 				$paging     = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_PAGING, true );
@@ -687,7 +781,8 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 			if ( $report_rows ) {
 				self::store_woocommerce_report_marker( $chart_id, true );
 			}
-		} else {
+		} elseif ( null === $rows_before || $rows_before === self::stored_rows( $chart_id ) ) {
+			// Rows stored while the JSON fetch ran are not the ones this error is about.
 			update_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, sprintf( 'Error while updating chart: %s', $error ) );
 		}
 

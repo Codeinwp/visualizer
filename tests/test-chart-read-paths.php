@@ -883,6 +883,87 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * Cancel keeps a scheduled JSON chart in the schedule list after One-time was chosen, also when a
+	 * list save that read the list earlier lands after Cancel.
+	 */
+	public function test_cancel_keeps_scheduled_json_chart_listed() {
+		wp_set_current_user( $this->admin_id );
+		$chart_a = $this->create_json_chart();
+		$chart_b = $this->create_json_chart();
+		$this->set_json_schedule( $chart_a, '1' );
+
+		$this->open_editor( $chart_a );
+		$this->set_json_schedule( $chart_a, '-1' );
+		// A scheduler run reads the list now and saves it after Cancel.
+		$read_early = get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() );
+		$this->set_json_schedule( $chart_b, '2' );
+		$this->cancel_editor( $chart_a );
+
+		$this->assertSame( '1', get_post_meta( $chart_a, Visualizer_Plugin::CF_JSON_SCHEDULE, true ) );
+		$listed = array_keys( get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() ) );
+		sort( $listed );
+		$this->assertSame( array( $chart_a, $chart_b ), $listed );
+
+		update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, $read_early );
+		$listed = array_keys( get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() ) );
+		sort( $listed );
+		$this->assertSame( array( $chart_a, $chart_b ), $listed );
+
+		// A chart switched to One-time leaves the stored list at the next save.
+		global $wpdb;
+		$this->set_json_schedule( $chart_a, '-1' );
+		$this->set_json_schedule( $chart_b, '3' );
+		$stored = maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", Visualizer_Plugin::CF_JSON_SCHEDULE ) ) );
+		$this->assertSame( array( $chart_b ), array_keys( $stored ) );
+	}
+
+	/**
+	 * A stored refresh error describes the chart's current rows: new rows drop it, and a refresh
+	 * that fails after the rows were replaced does not record it.
+	 */
+	public function test_stored_refresh_error_describes_current_rows() {
+		$chart_id = $this->create_json_chart();
+		$failing  = function () {
+			return array(
+				'headers'  => array(),
+				'body'     => '{"error":"down"}',
+				'response' => array(
+					'code'    => 500,
+					'message' => 'Error',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+		add_filter( 'pre_http_request', $failing, 20 );
+
+		$this->refresh( $chart_id );
+		$this->assertSame( 'STORED', $this->content_of( $chart_id ) );
+		$this->assertNotEmpty( get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+
+		// A write that keeps the rows keeps the error.
+		wp_update_post( array( 'ID' => $chart_id, 'post_content' => wp_slash( $this->rows( 'STORED' ) ) ) );
+		$this->assertNotEmpty( get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+
+		// New rows, as an import stores them, drop it.
+		wp_update_post( array( 'ID' => $chart_id, 'post_content' => wp_slash( $this->rows( 'NEW' ) ) ) );
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+
+		// Rows replaced while a refresh waits on the endpoint: its failure is not recorded.
+		remove_filter( 'pre_http_request', $failing, 20 );
+		$replacing = function () use ( $chart_id, $failing ) {
+			wp_update_post( array( 'ID' => $chart_id, 'post_content' => wp_slash( $this->rows( 'IMPORTED' ) ) ) );
+			return $failing();
+		};
+		add_filter( 'pre_http_request', $replacing, 20 );
+		$this->refresh( $chart_id, true );
+		remove_filter( 'pre_http_request', $replacing, 20 );
+
+		$this->assertSame( 'IMPORTED', $this->content_of( $chart_id ) );
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+	}
+
+	/**
 	 * Creates a published chart owned by the administrator.
 	 *
 	 * @param string $content Chart content.
