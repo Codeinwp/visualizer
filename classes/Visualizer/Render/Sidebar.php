@@ -317,8 +317,8 @@ abstract class Visualizer_Render_Sidebar extends Visualizer_Render {
 		foreach ( $options as $key => $label ) {
 			// phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict
 			$extra      = $multiple && is_array( $value ) ? ( in_array( $key, $value ) ? 'selected' : '' ) : selected( $key, $value, false );
-			echo '<option value="', $key, '"', $extra, '>';
-			echo $label;
+			echo '<option value="', esc_attr( $key ), '"', $extra, '>';
+			echo esc_html( $label );
 			echo '</option>';
 		}
 			echo '</select>';
@@ -528,7 +528,8 @@ abstract class Visualizer_Render_Sidebar extends Visualizer_Render {
 		echo '<div class="viz-section-item">';
 			echo '<a class="more-info" href="javascript:;">[?]</a>';
 			echo '<b>', $title, '</b>';
-			echo '<textarea class="control-text" ', $attributes, ' name="', $name, '" placeholder="', $placeholder, '">', $value, '</textarea>';
+			// The settings save stores a typed "<" or "&" as an entity; esc_html() keeps it, so the text shows as typed.
+			echo '<textarea class="control-text"', $attributes, ' name="', $name, '" placeholder="', $placeholder, '">', esc_html( is_scalar( $value ) ? (string) $value : '' ), '</textarea>';
 			echo '<p class="viz-section-description">', $desc, '</p>';
 		echo '</div>';
 	}

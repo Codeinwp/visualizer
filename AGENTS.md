@@ -22,8 +22,8 @@ composer install                    # Install PHP dependencies
 composer lint                       # Run PHPCS (WordPress coding standards)
 composer format                     # Auto-fix PHPCS issues
 composer phpstan                    # Run PHPStan static analysis (level 6)
-./vendor/bin/phpunit                # Run all PHPUnit tests
-./vendor/bin/phpunit tests/test-export.php  # Run a single test file
+phpunit                             # Run all PHPUnit tests (PHPUnit 9; see "PHPUnit runner" below)
+phpunit --filter Test_Export            # Run one test class (tests/test-export.php)
 ```
 
 ### Gutenberg Block (run from `classes/Visualizer/Gutenberg/`)
@@ -37,6 +37,8 @@ npm run dev                         # Watch mode for development
 
 > Skill files for running tests are in [`skills/`](skills/): use `skills/e2e.md` for E2E and `skills/unit.md` for PHPUnit.
 
+**PHPUnit runner:** run the suite with a PHPUnit 9 that does not load `vendor/autoload.php` first, as CI does (a global `phpunit` installed by `setup-php`). `./vendor/bin/phpunit` loads Composer's autoloader before WordPress defines `ABSPATH`, so the ThemeIsle SDK's `load.php` returns early, `tsdk_utmify()` is never defined, and about 15 rendering tests error with "Call to undefined function tsdk_utmify()". Use a global PHPUnit 9.x, or the phar: `php phpunit-9.6.phar`. Test file names do not match their class names, so run one file with `--filter <ClassName>` (for example `--filter Test_Visualizer_Ajax`), not with its path. CI runs PHP 7.4; some tests error only on PHP 8+.
+
 ---
 
 ## Agent Quickstart
@@ -47,7 +49,7 @@ This repo includes `.github/workflows/copilot-setup-steps.yml` to preinstall dep
 ### Standard Test Sequence
 1. `composer lint`
 2. `composer phpstan`
-3. `./vendor/bin/phpunit`
+3. `phpunit` (PHPUnit 9, not `./vendor/bin/phpunit`; see "PHPUnit runner")
 4. `npm ci` (if deps missing)
 5. `npm run gutenberg:build`
 6. `npm run chartbuilder:build`

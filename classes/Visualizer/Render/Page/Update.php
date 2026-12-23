@@ -66,7 +66,9 @@ class Visualizer_Render_Page_Update extends Visualizer_Render_Page {
 				$Visualizer_Pro->_addUpdateHook( $this->series, $this->data );
 			}
 		} else {
-			echo 'alert("', $this->message, '");';
+			// messages may carry HTML entities; the alert shows plain text, encoded as one script string.
+			$message = wp_specialchars_decode( (string) $this->message, ENT_QUOTES );
+			echo 'alert(', wp_json_encode( $message, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ), ');';
 		}
 					echo '})();';
 				echo '</script>';

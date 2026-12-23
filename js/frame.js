@@ -534,7 +534,7 @@
                             "paging":   false
                         });
                     }else{
-                        $('.db-wizard-error').html(data.data.msg);
+                        $('.db-wizard-error').text(data.data.msg);
                     }
                 },
                 complete: function(){
@@ -608,6 +608,8 @@
         }
 
         var regex = new RegExp(visualizer.json_tag_separator, 'g');
+        // the separator is localized as an HTML entity; option labels are set as text, so decode it once.
+        var separator_view = $('<textarea>').html(visualizer.json_tag_separator_view).text();
 
         $( '#visualizer-json-screen' ).css("z-index", "-1").hide();
         $('.visualizer-json-form').accordion({
@@ -698,7 +700,7 @@
                     if(data.success){
                         $('#vz-import-json-root').empty();
                         $.each(data.data.roots, function(i, name){
-                            $('#vz-import-json-root').append('<option value="' + name + '">' + name.replace(regex, visualizer.json_tag_separator_view) + '</option>');
+                            $('#vz-import-json-root').append($('<option>').val(name).text(name.replace(regex, separator_view)));
                         });
                         $('#json-root-form').fadeIn('medium');
                         json_accordion_activate(1, true);
@@ -732,9 +734,9 @@
                         if(data.data.paging.length > 0){
                             var $template = $('#vz-import-json-paging').attr('data-template');
                             $.each(data.data.paging, function(i, name){
-                                var display = name.replace(regex, visualizer.json_tag_separator_view);
-                                display = $template.replace('?', display);
-                                $('#vz-import-json-paging').append('<option value="' + name + '">' + display + '</option>');
+                                var display = name.replace(regex, separator_view);
+                                display = $template.replace('?', function(){ return display; });
+                                $('#vz-import-json-paging').append($('<option>').val(name).text(display));
                             });
                             $('.json-pagination').show();
                         }
