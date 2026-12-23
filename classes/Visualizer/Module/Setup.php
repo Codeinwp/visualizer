@@ -595,6 +595,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$source     = get_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, true );
 		$load_series = false;
 		$report_rows = false;
+		$editable    = get_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true );
 		switch ( $source ) {
 			case 'Visualizer_Source_Query':
 				// check if its a live-data chart or a cached-data chart.
@@ -630,7 +631,9 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 				$paging     = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_PAGING, true );
 				$series     = get_post_meta( $chart_id, Visualizer_Plugin::CF_SERIES, true );
 				$source     = new Visualizer_Source_Json( array( 'url' => $url, 'root' => $root, 'paging' => $paging ) );
-				$source->refresh( $series );
+				$source->refresh( $series, $editable );
+				// refresh() already read the rows of an editable table.
+				$editable    = false;
 				// A report chosen in the WooCommerce tab stores report rows, while the chart still reads that report.
 				$report_rows = ! empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, true ) ) && $source->isWooCommerceReport();
 				break;
@@ -646,8 +649,8 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 				return $chart;
 		}
 
-		// Editable-table charts fetch again here, so check the error after this read.
-		$content    = $source->getData( get_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true ) );
+		// Editable-table query charts fetch again here, so check the error after this read.
+		$content    = $source->getData( $editable );
 		$error      = $source->get_error();
 		if ( empty( $error ) ) {
 			$this->disableRevisionsTemporarily();

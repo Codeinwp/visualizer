@@ -176,6 +176,13 @@ class Visualizer_Module {
 	const RENDER_VERSION = '_visualizer_render_version';
 
 	/**
+	 * The meta key that marks the revision the classic editor takes when it opens. Only that
+	 * snapshot starts an edit session: other writers can leave revisions of a chart behind.
+	 * The key does not start with "visualizer", so it is never copied to the chart.
+	 */
+	const EDIT_SNAPSHOT = '_visualizer_edit_snapshot';
+
+	/**
 	 * A wrapper around the actual function _getDataAs. This function is invoked as a filter.
 	 *
 	 * @since 3.2.0
@@ -471,14 +478,20 @@ class Visualizer_Module {
 	 * @param bool $restore      Whether to discard the edit.
 	 * @param bool $lone_snapshot Whether to end a session that holds only its snapshot, as Cancel does
 	 *                            after settings such as the schedule changed without new rows.
+	 * @param bool $from_editor   Whether the classic editor ends its own session, so its oldest revision
+	 *                            is restored even without the snapshot mark.
 	 * @return bool If an edit session was found.
 	 */
-	final public function undoRevisions( $chart_id, $restore = false, $lone_snapshot = false ) {
+	final public function undoRevisions( $chart_id, $restore = false, $lone_snapshot = false, $from_editor = false ) {
 		do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'undoRevisions for %d with%s restore', $chart_id, ( $restore ? '' : 'out' ) ), 'debug', __FILE__, __LINE__ );
 		if ( get_post_type( $chart_id ) !== Visualizer_Plugin::CPT_VISUALIZER ) {
 			return false;
 		}
 		$revisions = self::chartRevisions( $chart_id );
+		if ( $restore && ! $from_editor && $revisions && ! self::isEditSnapshot( reset( $revisions ) ) ) {
+			// Revisions left by other writers are not an edit, so the chart is not rolled back to them.
+			return false;
+		}
 		if ( count( $revisions ) > ( $lone_snapshot ? 0 : 1 ) ) {
 			$revision_ids = array_keys( $revisions );
 
@@ -546,7 +559,20 @@ class Visualizer_Module {
 			return null;
 		}
 		$revisions = self::chartRevisions( $chart_id );
-		return count( $revisions ) > 1 ? reset( $revisions ) : null;
+		if ( count( $revisions ) < 2 || ! self::isEditSnapshot( reset( $revisions ) ) ) {
+			return null;
+		}
+		return reset( $revisions );
+	}
+
+	/**
+	 * Tells whether a revision is the snapshot the classic editor took when it opened.
+	 *
+	 * @param WP_Post $revision The revision.
+	 * @return bool
+	 */
+	private static function isEditSnapshot( $revision ) {
+		return '' !== get_metadata( 'post', $revision->ID, self::EDIT_SNAPSHOT, true );
 	}
 
 	/**
@@ -657,8 +683,12 @@ class Visualizer_Module {
 		// A lone snapshot left by an editor closed without changes can be older than the saved chart.
 		$this->deleteRevisions( $chart_id );
 
-		// create revision for the edit action.
-		wp_save_post_revision( $chart_id );
+		// create revision for the edit action, and mark it as the snapshot of this edit.
+		$snapshot_id = wp_save_post_revision( $chart_id );
+		if ( $snapshot_id && ! is_wp_error( $snapshot_id ) ) {
+			// add_post_meta() would write to the chart, not to its revision.
+			add_metadata( 'post', $snapshot_id, self::EDIT_SNAPSHOT, '1' );
+		}
 
 		if ( $revisions_found ) {
 			// fetch chart data again in case it was updated by an earlier revision.

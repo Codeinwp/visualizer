@@ -763,11 +763,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 
 		if ( isset( $_POST['cancel'] ) && 1 === intval( $_POST['cancel'] ) ) {
 			// if the cancel button is clicked. Settings saved at once, such as the schedule, are undone too.
-			$this->undoRevisions( $chart_id, true, true );
+			$this->undoRevisions( $chart_id, true, true, true );
 		} elseif ( isset( $_POST['save'] ) && 1 === intval( $_POST['save'] ) ) {
 			$this->handlePermissions();
-			// if the save button is clicked.
-			$this->undoRevisions( $chart_id, false );
+			// if the save button is clicked. A save without new rows ends the edit too.
+			$this->undoRevisions( $chart_id, false, true );
 		} else {
 			// if the edit button is clicked.
 			$this->_chart = $this->handleExistingRevisions( $chart_id, $this->_chart );

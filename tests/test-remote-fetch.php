@@ -1075,7 +1075,7 @@ class Test_Visualizer_Remote_Fetch extends WP_UnitTestCase {
 	}
 
 	/**
-	 * An editable-table chart keeps its stored data when the second WooCommerce read fails.
+	 * An editable-table chart keeps its stored data when its WooCommerce read fails.
 	 */
 	public function test_refresh_keeps_stored_data_when_second_woocommerce_read_fails() {
 		$admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
@@ -1105,17 +1105,119 @@ class Test_Visualizer_Remote_Fetch extends WP_UnitTestCase {
 		$requests = 0;
 		$filter   = function () use ( &$requests ) {
 			++$requests;
-			return 1 === $requests
-				? $this->response( 200, array(), '[{"total_sales":"20.00"}]' )
-				: $this->response( 401, array(), '{"code":"woocommerce_rest_cannot_view"}' );
+			return $this->response( 401, array(), '{"code":"woocommerce_rest_cannot_view"}' );
 		};
 		add_filter( 'pre_http_request', $filter );
 
 		apply_filters( 'visualizer_schedule_refresh_chart', get_post( $chart_id ), $chart_id, false );
 
 		remove_filter( 'pre_http_request', $filter );
-		$this->assertSame( 2, $requests );
+		$this->assertSame( 1, $requests );
 		$this->assertSame( $content, get_post_field( 'post_content', $chart_id, 'raw' ) );
+	}
+
+	/**
+	 * A refresh whose endpoint gives no rows keeps the stored rows and records the error.
+	 *
+	 * @dataProvider unreadable_endpoint_responses
+	 *
+	 * @param int    $status   The response status.
+	 * @param string $body     The response body.
+	 * @param bool   $editable Whether the chart is an editable table.
+	 */
+	public function test_refresh_keeps_stored_rows_when_endpoint_gives_no_rows( $status, $body, $editable ) {
+		$content  = serialize( array( array( 'stored', 1 ) ) );
+		$chart_id = self::factory()->post->create(
+			array(
+				'post_type'    => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'  => 'publish',
+				'post_content' => $content,
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, 'Visualizer_Source_Json' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, 'http://93.184.216.34/data.json' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_ROOT, 'root' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, $editable );
+		update_post_meta(
+			$chart_id,
+			Visualizer_Plugin::CF_SERIES,
+			array(
+				array(
+					'label' => 'name',
+					'type'  => 'string',
+				),
+				array(
+					'label' => 'value',
+					'type'  => 'number',
+				),
+			)
+		);
+		$filter = function () use ( $status, $body ) {
+			return $this->response( $status, array(), $body );
+		};
+		add_filter( 'pre_http_request', $filter );
+
+		apply_filters( 'visualizer_schedule_refresh_chart', get_post( $chart_id ), $chart_id, false );
+
+		remove_filter( 'pre_http_request', $filter );
+		$this->assertSame( $content, get_post_field( 'post_content', $chart_id, 'raw' ) );
+		$this->assertNotEmpty( get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+	}
+
+	/**
+	 * Endpoint responses that give no rows.
+	 *
+	 * @return array<string, array{int, string, bool}>
+	 */
+	public function unreadable_endpoint_responses() {
+		return array(
+			'server error'                 => array( 500, '{"error":"down"}', false ),
+			'server error, editable table' => array( 500, '{"error":"down"}', true ),
+			'body that is not JSON'        => array( 200, '<html>maintenance</html>', false ),
+		);
+	}
+
+	/**
+	 * A refresh of an editable-table JSON chart reads the endpoint once and keeps the columns in the order of the series.
+	 */
+	public function test_editable_table_refresh_reads_endpoint_once() {
+		$chart_id = self::factory()->post->create(
+			array(
+				'post_type'    => Visualizer_Plugin::CPT_VISUALIZER,
+				'post_status'  => 'publish',
+				'post_content' => serialize( array( array( 0, 0 ) ) ),
+			)
+		);
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, 'Visualizer_Source_Json' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, 'http://93.184.216.34/data.json' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_ROOT, 'root' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true );
+		update_post_meta(
+			$chart_id,
+			Visualizer_Plugin::CF_SERIES,
+			array(
+				array(
+					'label' => 'b',
+					'type'  => 'number',
+				),
+				array(
+					'label' => 'a',
+					'type'  => 'number',
+				),
+			)
+		);
+		$requests = 0;
+		$filter   = function () use ( &$requests ) {
+			++$requests;
+			return $this->response( 200, array(), '[{"a":' . $requests . ',"b":' . ( 10 * $requests ) . '}]' );
+		};
+		add_filter( 'pre_http_request', $filter );
+
+		apply_filters( 'visualizer_schedule_refresh_chart', get_post( $chart_id ), $chart_id, false );
+
+		remove_filter( 'pre_http_request', $filter );
+		$this->assertSame( 1, $requests );
+		$this->assertEquals( array( array( 10, 1 ) ), unserialize( get_post_field( 'post_content', $chart_id, 'raw' ) ) );
 	}
 
 	/**
