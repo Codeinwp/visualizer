@@ -256,6 +256,8 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 			}
 			// Pages read the rows and the report marker from the render cache.
 			self::forget_rendered_chart( $post_id );
+			// A restored schedule needs the chart back in the schedule list, which One-time left.
+			Visualizer_Module_Setup::keep_json_schedule_listed( $post_id );
 		}
 	}
 
