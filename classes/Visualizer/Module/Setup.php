@@ -52,6 +52,13 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	const REFRESH_DB_CHECK_WINDOW = 300;
 
 	/**
+	 * Columns that views in this request read with fresh rows, by chart ID.
+	 *
+	 * @var array<int, array<int, array<string, mixed>>>
+	 */
+	private $fresh_series = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.0.0
@@ -68,6 +75,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addAction( 'init', 'maybe_reschedule_refresh_db' );
 		$this->_addAction( 'action_scheduler_ensure_recurring_actions', 'ensure_refresh_db_action' );
 		$this->_addFilter( 'visualizer_schedule_refresh_chart', 'refresh_db_for_chart', 10, 3 );
+		$this->_addFilter( Visualizer_Plugin::FILTER_GET_CHART_SERIES, 'use_fresh_series', 0, 2 );
 		$this->_addFilter( 'is_protected_meta', 'protect_chart_meta', 10, 3 );
 		$this->_addFilter( 'wp_get_revision_ui_diff', 'remove_unreadable_rows_from_revision_diff', 10, 3 );
 		$this->_addFilter( Visualizer_Plugin::FILTER_GET_CHART_SETTINGS, 'remove_image_of_unreadable_rows', 10, 2 );
@@ -546,20 +554,23 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		// Editable-table charts fetch again here, so check the error after this read.
 		$content    = $source->getData( get_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true ) );
 		$error      = $source->get_error();
+		if ( ! $force ) {
+			// A view shows the fresh data but leaves the chart as stored.
+			if ( ! empty( $error ) ) {
+				return $chart;
+			}
+			if ( $load_series ) {
+				$this->fresh_series[ $chart_id ] = $source->getSeries();
+			}
+			return $this->with_fresh_content( $chart, $content );
+		}
 		if ( empty( $error ) ) {
 			$this->disableRevisionsTemporarily();
 			if ( $load_series ) {
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_SERIES, $source->getSeries() );
 			}
 
-			$allow_html = false;
-			$settings   = get_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, true );
-			if ( isset( $settings['allowHtml'] ) && intval( $settings['allowHtml'] ) === 1 ) {
-				$allow_html = true;
-			}
-
-			$allow_html = apply_filters( 'visualizer_allow_html_content', $allow_html, $chart_id, $chart );
-
+			$allow_html = $this->allows_html( $chart );
 			if ( $allow_html ) {
 				kses_remove_filters();
 			}
@@ -582,6 +593,60 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		}
 
 		return $chart;
+	}
+
+	/**
+	 * Gives the view that read the chart's fresh rows the columns it read with them.
+	 *
+	 * @param array<int, array<string, mixed>> $series   The stored series.
+	 * @param int                              $chart_id The chart ID.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function use_fresh_series( $series, $chart_id ) {
+		if ( ! isset( $this->fresh_series[ $chart_id ] ) ) {
+			return $series;
+		}
+		// Only the view that read the fresh rows shows these; later readers pair the stored columns with the stored rows.
+		$fresh = $this->fresh_series[ $chart_id ];
+		unset( $this->fresh_series[ $chart_id ] );
+		return $fresh;
+	}
+
+	/**
+	 * A copy of the chart with fresh content, filtered as saving it would.
+	 *
+	 * @param WP_Post $chart   The chart.
+	 * @param string  $content The fresh content.
+	 *
+	 * @return WP_Post
+	 */
+	private function with_fresh_content( $chart, $content ) {
+		$allow_html = $this->allows_html( $chart );
+		if ( $allow_html ) {
+			kses_remove_filters();
+		}
+		$content = wp_unslash( sanitize_post_field( 'post_content', $content, $chart->ID, 'db' ) );
+		if ( $allow_html ) {
+			kses_init_filters();
+		}
+
+		$fresh               = clone $chart;
+		$fresh->post_content = $content;
+		return $fresh;
+	}
+
+	/**
+	 * Whether the chart's content is saved without the HTML filters.
+	 *
+	 * @param WP_Post $chart The chart.
+	 *
+	 * @return bool
+	 */
+	private function allows_html( $chart ) {
+		$settings   = get_post_meta( $chart->ID, Visualizer_Plugin::CF_SETTINGS, true );
+		$allow_html = isset( $settings['allowHtml'] ) && intval( $settings['allowHtml'] ) === 1;
+		return (bool) apply_filters( 'visualizer_allow_html_content', $allow_html, $chart->ID, $chart );
 	}
 
 	/**

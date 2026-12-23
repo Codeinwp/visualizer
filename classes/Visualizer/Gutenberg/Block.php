@@ -116,11 +116,12 @@ class Visualizer_Gutenberg_Block {
 
 		$translation_array = array(
 			'adminPage' => menu_page_url( 'visualizer', false ),
-			'createChart' => add_query_arg( array( 'action' => 'visualizer-create-chart', 'library' => 'yes', 'type' => '', 'chart-library' => '', 'tab' => 'visualizer' ), admin_url( 'admin-ajax.php' ) ),
+			'createChart' => add_query_arg( array( 'action' => 'visualizer-create-chart', 'library' => 'yes', 'type' => '', 'chart-library' => '', 'tab' => 'visualizer', 'nonce' => wp_create_nonce() ), admin_url( 'admin-ajax.php' ) ),
 			'chartsPerPage' => defined( 'TI_E2E_TESTING' ) ? 20 : 6,
 			'isFullSiteEditor'  => 'site-editor.php' === $pagenow,
 			/* translators: %1$s: opening tag, %2$s: closing tag */
 			'chartEditUrl'      => admin_url( 'admin-ajax.php' ),
+			'chartEditNonce'    => wp_create_nonce(),
 		);
 		wp_localize_script( 'visualizer-gutenberg-block', 'visualizerLocalize', $translation_array );
 

@@ -595,6 +595,7 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 	 */
 	public function test_upgrade_deletes_the_image_of_an_unpublished_chart() {
 		global $wpdb;
+		$admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		$image_id = $this->save_image_of_published_chart();
 		// An earlier version kept the image after the status change.
 		$wpdb->update( $wpdb->posts, array( 'post_status' => 'draft' ), array( 'ID' => $this->chart_id ) );
@@ -602,10 +603,12 @@ class Test_Visualizer_Chart_Rows_Permissions extends WP_Ajax_UnitTestCase {
 		$this->assertSame( 200, $this->read_image_as_visitor( $image_id ) );
 
 		update_option( 'visualizer-upgraded', Visualizer_Plugin::VERSION );
+		wp_set_current_user( $admin_id );
 		Visualizer_Module_Upgrade::upgrade();
 		$this->assertSame( 200, $this->read_image_as_visitor( $image_id ) );
 
 		update_option( 'visualizer-upgraded', '4.0.0' );
+		wp_set_current_user( $admin_id );
 		Visualizer_Module_Upgrade::upgrade();
 		$this->assertSame( 404, $this->read_image_as_visitor( $image_id ) );
 		$this->assertSame( Visualizer_Plugin::VERSION, get_option( 'visualizer-upgraded' ) );

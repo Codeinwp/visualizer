@@ -321,14 +321,16 @@ function createPopupProBlocker( $ , e ) {
         });
 
         // if vaction=addnew is found as a GET request parameter, show the modal.
+        // This is the fixed address of the "Add New Chart" menu item, so it takes no nonce;
+        // it only starts a new draft chart, as clicking Add New does.
         if(location.href.indexOf('vaction=addnew') !== -1){
             $('.add-new-chart').first().trigger('click');
         }
 
-        //if vaction=edit is found as a GET request parameter, show the modal.
-        if(location.href.indexOf('vaction=edit') !== -1 && location.href.indexOf('chart=') !== -1){
-            const chartId = location.href.split('chart=')[1].split('&')[0];
-            $('.visualizer-chart-edit').attr('data-chart', chartId).trigger('click');
+        // open the chart that the page address asks for (vaction=edit with a valid nonce).
+        var openEdit = parseInt(visualizer.open_edit, 10);
+        if(openEdit){
+            $('.visualizer-chart-edit').attr('data-chart', openEdit).trigger('click');
         }
 
         $(window).resize(function () {

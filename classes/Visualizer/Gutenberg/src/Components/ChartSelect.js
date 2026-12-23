@@ -178,7 +178,7 @@ class ChartSelect extends Component {
 			const baseURL = ( window.visualizerLocalize.chartEditUrl ) ? window.visualizerLocalize.chartEditUrl : '';
 			let view = new visualizerMediaView.Chart(
 				{
-					action: `${baseURL}?action=visualizer-edit-chart&library=yes&chart=` + chartId
+					action: `${baseURL}?action=visualizer-edit-chart&library=yes&chart=${chartId}&nonce=${ encodeURIComponent( window.visualizerLocalize.chartEditNonce || '' ) }`
 				}
 			);
 			const updateChartState = async() => {

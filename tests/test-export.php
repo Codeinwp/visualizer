@@ -34,6 +34,7 @@ class Test_Export extends WP_Ajax_UnitTestCase {
 		$_GET   = array(
 			'library'       => 'yes',
 			'tab'           => 'visualizer',
+			'nonce'         => wp_create_nonce(),
 		);
 
 		// swallow the output
