@@ -237,10 +237,10 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 			// get the meta information from the revision.
 			$meta = get_metadata( 'post', $revision_id, '', true );
 
-			// delete all meta information from the post before adding.
+			// delete all meta information from the post before adding, also keys added after the revision was taken.
 			$post_meta = get_post_meta( $post_id, '', true );
 			if ( $post_meta ) {
-				foreach ( $meta as $key => $value ) {
+				foreach ( $post_meta as $key => $value ) {
 					if ( 0 === strpos( $key, 'visualizer' ) ) {
 						delete_post_meta( $post_id, $key );
 					}
@@ -254,6 +254,10 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 					}
 				}
 			}
+			// Pages read the rows and the report marker from the render cache.
+			self::forget_rendered_chart( $post_id );
+			// A restored schedule needs the chart back in the schedule list, which One-time left.
+			Visualizer_Module_Setup::keep_json_schedule_listed( $post_id );
 		}
 	}
 
@@ -1228,9 +1232,14 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 			$chart = $query->next_post();
 
 			// if the user has updated a chart and instead of saving it, has closed the modal. If the user refreshes, they should get the original chart.
-			$chart = $this->handleExistingRevisions( $chart->ID, $chart );
-			// refresh a "live" db query chart.
-			$chart = apply_filters( 'visualizer_schedule_refresh_chart', $chart, $chart->ID, false );
+			// Only a user who can edit the chart may discard its edit; the library shows stored rows and refreshes nothing.
+			if ( self::can_edit_chart( $chart->ID ) && 'd3' !== get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_LIBRARY, true ) ) {
+				if ( $this->undoRevisions( $chart->ID, true ) ) {
+					$chart = get_post( $chart->ID );
+				}
+			}
+			// An edit left open (another user's, or a D3 chart's) is shown as saved.
+			$chart = self::saved_chart( $chart );
 
 			$type   = get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_TYPE, true );
 

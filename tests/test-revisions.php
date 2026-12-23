@@ -142,6 +142,9 @@ class Test_Revisions extends WP_Ajax_UnitTestCase {
 		// this is very important so that revisions are saved.
 		wp_update_post( array('ID' => $this->chart, 'post_status' => 'publish') );
 
+		// The upload comes from the editor, which takes its snapshot when it opens.
+		$this->edit_chart( array() );
+
 		$dest = dirname( __FILE__ ) . DIRECTORY_SEPARATOR . basename( $file_new );
 		copy( $file_new, $dest );
 		$_FILES = array(
@@ -181,8 +184,9 @@ class Test_Revisions extends WP_Ajax_UnitTestCase {
 		}
 		ob_end_clean();
 
+		// The abandoned edit is discarded and the reopened editor takes one snapshot of the restored chart.
 		$revisions  = wp_get_post_revisions( $this->chart );
-		$this->assertEquals( 0, count( $revisions ) );
+		$this->assertEquals( 1, count( $revisions ) );
 
 		list( $content, $series ) = $this->parseFile( $file_orig );
 
@@ -193,6 +197,7 @@ class Test_Revisions extends WP_Ajax_UnitTestCase {
 		$this->assertEquals( 'Visualizer_Source_Csv', $src );
 		$this->assertEquals( $content_new, serialize( $content ) );
 		$this->assertEquals( $series_new, $series );
+		$this->assertEquals( $content_new, reset( $revisions )->post_content );
 	}
 
 	/**
@@ -266,6 +271,97 @@ class Test_Revisions extends WP_Ajax_UnitTestCase {
 		$this->assertEquals( $content_new, serialize( $content ) );
 		$this->assertEquals( $series_new, $series );
 	}
+
+	/**
+	 * Saving the editor without new rows ends the edit, so a later write of the chart is kept.
+	 *
+	 * @access public
+	 */
+	public function test_chart_save_without_new_rows_ends_the_edit() {
+		wp_set_current_user( 1 );
+		$this->_setRole( 'administrator' );
+		$this->create_chart();
+		wp_update_post( array( 'ID' => $this->chart, 'post_status' => 'publish', 'post_content' => serialize( array( array( 'saved', 1 ) ) ) ) );
+
+		// Open the editor, then save it with only a settings change.
+		$this->edit_chart( array() );
+		$this->assertCount( 1, wp_get_post_revisions( $this->chart ) );
+		$this->edit_chart(
+			array(
+				'save'  => 1,
+				'title' => 'Saved title',
+			)
+		);
+		$this->assertCount( 0, wp_get_post_revisions( $this->chart ) );
+
+		// Later writes outside the editor are not taken for an open edit.
+		$later = serialize( array( array( 'later', 2 ) ) );
+		wp_update_post( array( 'ID' => $this->chart, 'post_content' => $later ) );
+		$this->assertNull( Visualizer_Module::show_saved_chart( $this->chart ) );
+		apply_filters( Visualizer_Plugin::FILTER_UNDO_REVISIONS, $this->chart, true );
+		$this->assertSame( $later, get_post_field( 'post_content', $this->chart, 'raw' ) );
+	}
+
+	/**
+	 * Revisions that other writers leave behind are not taken for an edit open in the classic editor.
+	 *
+	 * @access public
+	 */
+	public function test_revisions_left_by_other_writers_are_not_an_open_edit() {
+		wp_set_current_user( 1 );
+		$this->_setRole( 'administrator' );
+		$this->create_chart();
+		wp_update_post( array( 'ID' => $this->chart, 'post_status' => 'publish' ) );
+		foreach ( array_keys( wp_get_post_revisions( $this->chart ) ) as $revision_id ) {
+			wp_delete_post_revision( $revision_id );
+		}
+
+		// A scheduled import writes its rows and keeps the one revision this leaves.
+		wp_update_post( array( 'ID' => $this->chart, 'post_content' => serialize( array( array( 'import', 1 ) ) ) ) );
+		apply_filters( Visualizer_Plugin::FILTER_UNDO_REVISIONS, $this->chart, false );
+		$this->assertCount( 1, wp_get_post_revisions( $this->chart ) );
+
+		// Another write outside the editor adds a second revision.
+		$later = serialize( array( array( 'later', 2 ) ) );
+		wp_update_post( array( 'ID' => $this->chart, 'post_content' => $later ) );
+		apply_filters( Visualizer_Plugin::FILTER_UNDO_REVISIONS, $this->chart, true );
+		$this->assertSame( $later, get_post_field( 'post_content', $this->chart, 'raw' ) );
+		$this->assertNull( Visualizer_Module::show_saved_chart( $this->chart ) );
+
+		// Opening the editor drops those revisions and takes its own snapshot, which marks the edit as open.
+		$this->edit_chart( array() );
+		$this->assertCount( 1, wp_get_post_revisions( $this->chart ) );
+		wp_update_post( array( 'ID' => $this->chart, 'post_content' => serialize( array( array( 'unsaved', 3 ) ) ) ) );
+		$snapshot = Visualizer_Module::show_saved_chart( $this->chart );
+		$this->assertNotNull( $snapshot );
+		$this->assertSame( $later, $snapshot->post_content );
+		apply_filters( Visualizer_Plugin::FILTER_UNDO_REVISIONS, $this->chart, true );
+		$this->assertSame( $later, get_post_field( 'post_content', $this->chart, 'raw' ) );
+		$this->assertCount( 0, wp_get_post_revisions( $this->chart ) );
+	}
+
+	/**
+	 * Runs the chart editor request.
+	 *
+	 * @param array $post The posted fields.
+	 */
+	private function edit_chart( $post ) {
+		$_GET  = array(
+			'chart' => $this->chart,
+			'tab'   => 'settings',
+		);
+		$_POST = $post;
+		ob_start();
+		try {
+			$this->_handleAjax( 'visualizer-edit-chart' );
+		} catch ( WPAjaxDieContinueException $e ) {
+			// We expected this, do nothing.
+		} catch ( WPAjaxDieStopException $ee ) {
+			// We expected this, do nothing.
+		}
+		ob_end_clean();
+	}
+
 	/**
 	 * Provide the fileURL for uploading the file
 	 *

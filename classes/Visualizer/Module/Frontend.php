@@ -352,15 +352,6 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 			return '';
 		}
 
-		// in case revisions exist (skip D3 charts to avoid reverting AI data).
-		$chart_library = get_post_meta( $chart->ID, Visualizer_Plugin::CF_CHART_LIBRARY, true );
-		if ( 'd3' !== $chart_library ) {
-			$revisions = $this->undoRevisions( $chart->ID, true );
-			if ( true === $revisions ) {
-				$chart = get_post( $chart->ID );
-			}
-		}
-
 		$id = 'visualizer-' . $atts['id'];
 		$defaultClass   = 'visualizer-front';
 		$class = apply_filters( Visualizer_Plugin::FILTER_CHART_WRAPPER_CLASS, $atts['class'], $atts['id'] );
@@ -379,7 +370,10 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 
 		$attributes = apply_filters( 'visualizer_container_attributes', $attributes, $chart->ID );
 
-		$chart = apply_filters( 'visualizer_schedule_refresh_chart', $chart, $chart->ID, false );
+		// A refresh would overwrite the edit that is open; the page shows the saved chart instead.
+		if ( empty( $chart_data['edit_open'] ) ) {
+			$chart = apply_filters( 'visualizer_schedule_refresh_chart', $chart, $chart->ID, false );
+		}
 
 		// Get and update settings.
 		$settings = $chart_data['settings'];
@@ -741,15 +735,35 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		}
 		// Create unique cache key of each chart.
 		$cache_key .= '_' . $chart_id;
-		// Get chart from cache.
-		$chart = get_transient( $cache_key );
+		// The classic editor writes an edit before it is saved; show the chart as saved before it.
+		$snapshot = Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ? self::show_saved_chart( $chart_id ) : null;
+		// Get chart from cache. An open edit is not cached, so its end shows at once.
+		$chart = $snapshot ? false : get_transient( $cache_key );
 		if ( $chart ) {
-			return $chart;
+			// A render that read the chart before its rows or report marker changed can store its result after them.
+			$same_marker  = isset( $chart['is_woocommerce_report'] ) && (bool) $chart['is_woocommerce_report'] === (bool) get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+			$same_version = isset( $chart['render_version'] ) && self::render_version( $chart_id ) === $chart['render_version'];
+			if ( $same_marker && $same_version && Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ) {
+				return $chart;
+			}
+			// The chart was deleted or changed after it was cached.
+			delete_transient( $cache_key );
+		}
+
+		// Read the render version before the chart, and read the chart afresh, so a change after this point changes the version.
+		$render_version = $snapshot ? '' : self::render_version( $chart_id );
+		if ( ! $snapshot ) {
+			wp_cache_delete( $chart_id, 'posts' );
+			wp_cache_delete( $chart_id, 'post_meta' );
 		}
 
 		// Get chart by ID.
 		$chart = get_post( $chart_id );
 		if ( $chart && Visualizer_Plugin::CPT_VISUALIZER === $chart->post_type ) {
+			if ( $snapshot ) {
+				$chart               = clone $chart;
+				$chart->post_content = $snapshot->post_content;
+			}
 			$settings              = get_post_meta( $chart->ID, Visualizer_Plugin::CF_SETTINGS, true );
 			$series                = get_post_meta( $chart->ID, Visualizer_Plugin::CF_SERIES, true );
 			$is_woocommerce_report = get_post_meta( $chart->ID, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
@@ -768,10 +782,14 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 				'settings'              => $settings,
 				'series'                => $series,
 				'is_woocommerce_report' => $is_woocommerce_report,
+				'edit_open'             => (bool) $snapshot,
+				'render_version'        => $render_version,
 			);
 
 			// Put the results in a transient. Expire after 12 hours.
-			set_transient( $cache_key, $chart_data, apply_filters( Visualizer_Plugin::FILTER_HANDLE_CACHE_EXPIRATION_TIME, 12 * HOUR_IN_SECONDS ) );
+			if ( ! $snapshot ) {
+				set_transient( $cache_key, $chart_data, apply_filters( Visualizer_Plugin::FILTER_HANDLE_CACHE_EXPIRATION_TIME, 12 * HOUR_IN_SECONDS ) );
+			}
 			return $chart_data;
 		}
 

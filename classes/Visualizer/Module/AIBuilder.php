@@ -121,6 +121,7 @@ class Visualizer_Module_AIBuilder extends Visualizer_Module {
 				'post_content' => $source->getData( false ),
 			)
 		);
+		self::store_woocommerce_report_marker( $chart_id, $source instanceof Visualizer_Source_Json && $source->isWooCommerceReport() );
 	}
 
 	// -------------------------------------------------------------------------

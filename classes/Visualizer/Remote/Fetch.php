@@ -52,9 +52,13 @@ class Visualizer_Remote_Fetch {
 			if ( is_wp_error( $pin ) ) {
 				return $pin;
 			}
+			$checks   = self::check_connected_address( $validated_url, $ips );
 			$response = wp_safe_remote_request( $validated_url, $request_args );
 			if ( $pin ) {
 				remove_action( 'http_api_curl', $pin );
+			}
+			foreach ( $checks as $hook => $check ) {
+				remove_action( $hook, $check );
 			}
 			if ( is_wp_error( $response ) ) {
 				return $response;
@@ -237,13 +241,85 @@ class Visualizer_Remote_Fetch {
 			$addresses[] = filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) ? '[' . $ip . ']' : $ip;
 		}
 
-		$entry  = sprintf( '%s:%d:%s', strtolower( rtrim( $parsed['host'], '.' ) ), self::url_port( $parsed ), implode( ',', $addresses ) );
+		// cURL looks the entry up by the host text of the URL it sends, so use that text unchanged.
+		$entry  = sprintf( '%s:%d:%s', $parsed['host'], self::url_port( $parsed ), implode( ',', $addresses ) );
 		$pin    = function ( $handle ) use ( $entry ) {
 			curl_setopt( $handle, CURLOPT_RESOLVE, array( $entry ) );
 		};
 		add_action( 'http_api_curl', $pin );
 
 		return $pin;
+	}
+
+	/**
+	 * Refuses a response that did not come from one of the validated addresses.
+	 *
+	 * The pin decides where cURL connects. This checks where it did connect, so a
+	 * response is never returned when the pin was not applied. A transport that
+	 * cannot be pinned is stopped before it connects.
+	 *
+	 * The checks are registered on the Requests hooks of the request itself, not as
+	 * WordPress actions, because an exception thrown inside a WordPress action leaves
+	 * that action marked as running.
+	 *
+	 * @param string   $url Validated URL.
+	 * @param string[] $ips Validated addresses.
+	 * @return array<string, callable> The registered hooks to remove after dispatch, keyed by hook name.
+	 */
+	private static function check_connected_address( $url, $ips ) {
+		if ( empty( $ips ) ) {
+			return array();
+		}
+
+		// A proxy is the connected address. Hostnames are refused through a proxy in
+		// pin_validated_addresses(), so this leaves only IP literals, which need no DNS.
+		$proxy = new WP_HTTP_Proxy();
+		if ( $proxy->is_enabled() && $proxy->send_through_proxy( $url ) ) {
+			return array();
+		}
+
+		$allowed = array();
+		foreach ( $ips as $ip ) {
+			$allowed[] = inet_pton( $ip );
+		}
+
+		$checks = array(
+			'curl.after_request'       => function ( $headers, $info = array() ) use ( $allowed ) {
+				$connected = is_array( $info ) && ! empty( $info['primary_ip'] ) ? inet_pton( $info['primary_ip'] ) : false;
+				if ( false === $connected || ! in_array( $connected, $allowed, true ) ) {
+					throw self::transport_exception( 'The remote host answered from an address that was not validated.' );
+				}
+			},
+			'fsockopen.before_request' => function () {
+				throw self::transport_exception( 'The remote host cannot be fetched securely on this server.' );
+			},
+		);
+
+		$attach = function ( $request_url, $headers, $data, $type, $options ) use ( $checks ) {
+			if ( ! isset( $options['hooks'] ) || ! is_object( $options['hooks'] ) || ! method_exists( $options['hooks'], 'register' ) ) {
+				return;
+			}
+			foreach ( $checks as $hook => $check ) {
+				$options['hooks']->register( $hook, $check );
+			}
+		};
+		add_action( 'requests-requests.before_request', $attach, 10, 5 );
+
+		return array( 'requests-requests.before_request' => $attach );
+	}
+
+	/**
+	 * Builds the exception the WordPress HTTP API turns into a WP_Error.
+	 *
+	 * @param string $message Error message.
+	 * @return Exception
+	 */
+	private static function transport_exception( $message ) {
+		if ( class_exists( 'WpOrg\Requests\Exception' ) ) {
+			return new WpOrg\Requests\Exception( $message, 'visualizer_remote_address' );
+		}
+		// WordPress before 6.2 bundles Requests 1.x under this name.
+		return new Requests_Exception( $message, 'visualizer_remote_address' ); // @phpstan-ignore class.notFound, return.type
 	}
 
 	/**
@@ -269,7 +345,12 @@ class Visualizer_Remote_Fetch {
 			return new WP_Error( 'visualizer_invalid_remote_url', 'The remote URL is not allowed.' );
 		}
 
-		$host = strtolower( rtrim( (string) wp_parse_url( $validated_url, PHP_URL_HOST ), '.' ) );
+		$host = strtolower( (string) wp_parse_url( $validated_url, PHP_URL_HOST ) );
+
+		// Hosts written with a trailing dot are not supported by the address pinning below.
+		if ( '.' === substr( $host, -1 ) ) {
+			return new WP_Error( 'visualizer_invalid_remote_url', 'The remote URL is not allowed.' );
+		}
 
 		// Mirror core's same-host exemption so media library URLs import on hosts that resolve internally.
 		$home_host = strtolower( rtrim( (string) wp_parse_url( get_option( 'home' ), PHP_URL_HOST ), '.' ) );

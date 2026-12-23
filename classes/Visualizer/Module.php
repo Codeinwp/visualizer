@@ -164,6 +164,25 @@ class Visualizer_Module {
 	}
 
 	/**
+	 * Snapshot revision IDs of the charts shown as saved in this request, keyed by chart ID.
+	 *
+	 * @var array<int, int>
+	 */
+	private static $saved_snapshots = array();
+
+	/**
+	 * The post meta key of a chart's render version, which changes whenever its rows or report marker change.
+	 */
+	const RENDER_VERSION = '_visualizer_render_version';
+
+	/**
+	 * The meta key that marks the revision the classic editor takes when it opens. Only that
+	 * snapshot starts an edit session: other writers can leave revisions of a chart behind.
+	 * The key does not start with "visualizer", so it is never copied to the chart.
+	 */
+	const EDIT_SNAPSHOT = '_visualizer_edit_snapshot';
+
+	/**
 	 * A wrapper around the actual function _getDataAs. This function is invoked as a filter.
 	 *
 	 * @since 3.2.0
@@ -187,6 +206,8 @@ class Visualizer_Module {
 			$success = $chart && $chart->post_type === Visualizer_Plugin::CPT_VISUALIZER;
 		}
 		if ( $success ) {
+			// Serve the rows the page shows, not an edit that is not saved.
+			$chart = self::saved_chart( $chart );
 			$settings = get_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, true );
 			$rows   = array();
 			$series = get_post_meta( $chart_id, Visualizer_Plugin::CF_SERIES, true );
@@ -432,50 +453,214 @@ class Visualizer_Module {
 
 	/**
 	 * Disable revisions temporarily for visualizer post type.
+	 *
+	 * @return callable(int, WP_Post): int The filter that was added, so the caller can remove it again.
 	 */
 	final protected function disableRevisionsTemporarily() {
-		add_filter(
-			'wp_revisions_to_keep', function ( $num, $post ) {
-				if ( $post->post_type === Visualizer_Plugin::CPT_VISUALIZER ) {
-					return 0;
-				}
-				return $num;
-			}, 10, 2
-		);
+		$keep_none = function ( $num, $post ) {
+			if ( $post->post_type === Visualizer_Plugin::CPT_VISUALIZER ) {
+				return 0;
+			}
+			return $num;
+		};
+		add_filter( 'wp_revisions_to_keep', $keep_none, 10, 2 );
+		return $keep_none;
 	}
 
 	/**
-	 * Undo revisions for the chart, and if necessary, restore the earliest version.
+	 * Ends an edit session of the classic editor: discards the edit (restoring the
+	 * snapshot taken when the editor opened) or keeps it, then deletes every revision.
 	 *
-	 * @return bool If any revisions were found.
+	 * The revisions only hold that snapshot and the edits made since, so none is kept:
+	 * the next editor open takes a fresh snapshot of the saved chart.
+	 *
+	 * @param int  $chart_id     The chart ID.
+	 * @param bool $restore      Whether to discard the edit.
+	 * @param bool $lone_snapshot Whether to end a session that holds only its snapshot, as Cancel does
+	 *                            after settings such as the schedule changed without new rows.
+	 * @param bool $from_editor   Whether the classic editor ends its own session, so its oldest revision
+	 *                            is restored even without the snapshot mark.
+	 * @return bool If an edit session was found.
 	 */
-	final public function undoRevisions( $chart_id, $restore = false ) {
+	final public function undoRevisions( $chart_id, $restore = false, $lone_snapshot = false, $from_editor = false ) {
 		do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'undoRevisions for %d with%s restore', $chart_id, ( $restore ? '' : 'out' ) ), 'debug', __FILE__, __LINE__ );
 		if ( get_post_type( $chart_id ) !== Visualizer_Plugin::CPT_VISUALIZER ) {
 			return false;
 		}
-		$revisions = wp_get_post_revisions( $chart_id, array( 'order' => 'ASC' ) );
-		if ( count( $revisions ) > 1 ) {
+		$revisions = self::chartRevisions( $chart_id );
+		if ( $restore && ! $from_editor && $revisions && ! self::isEditSnapshot( reset( $revisions ) ) ) {
+			// Revisions left by other writers are not an edit, so the chart is not rolled back to them.
+			return false;
+		}
+		if ( count( $revisions ) > ( $lone_snapshot ? 0 : 1 ) ) {
 			$revision_ids = array_keys( $revisions );
 
 			do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'found %d revisions = %s', count( $revisions ), print_r( $revision_ids, true ) ), 'debug', __FILE__, __LINE__ );
 
+			// The edit ends here, so the chart is no longer shown from its snapshot.
+			unset( self::$saved_snapshots[ (int) $chart_id ] );
+
 			// when we restore, a new revision is likely to be created. so, let's disable revisions for the time being.
-			$this->disableRevisionsTemporarily();
+			$keep_none = $this->disableRevisionsTemporarily();
 
 			if ( $restore ) {
-				// restore to the oldest one i.e. the first one.
-				wp_restore_post_revision( array_shift( $revision_ids ) );
+				// restore to the oldest one i.e. the snapshot taken when the editor opened.
+				wp_restore_post_revision( reset( $revision_ids ) );
 			}
 
-			// delete all revisions.
+			// delete all revisions, the snapshot included. Listing them again here would find none while they are disabled.
 			foreach ( $revision_ids as $id ) {
 				wp_delete_post_revision( $id );
 			}
+			remove_filter( 'wp_revisions_to_keep', $keep_none, 10 );
 
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Lists the revisions of a chart, oldest first, whatever revision filters are active.
+	 *
+	 * WordPress' wp_get_post_revisions() returns none while revisions are disabled, which several
+	 * chart writes do for the rest of the request.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return array<int, WP_Post> The revisions, keyed by ID.
+	 */
+	private static function chartRevisions( $chart_id ) {
+		$revisions = get_children(
+			array(
+				'post_parent' => $chart_id,
+				'post_type'   => 'revision',
+				'post_status' => 'inherit',
+				'orderby'     => 'date ID',
+				'order'       => 'ASC',
+			)
+		);
+		foreach ( $revisions as $id => $revision ) {
+			if ( wp_is_post_autosave( $revision ) ) {
+				unset( $revisions[ $id ] );
+			}
+		}
+		return $revisions;
+	}
+
+	/**
+	 * Returns the snapshot taken when the classic editor opened, while the chart holds an edit that is not saved.
+	 *
+	 * AI Builder (D3) charts keep revisions outside the classic editor, so they never have an open edit.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return WP_Post|null The snapshot, or null when no edit is open.
+	 */
+	final protected static function getUnsavedEditSnapshot( $chart_id ) {
+		if ( 'd3' === get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_LIBRARY, true ) ) {
+			return null;
+		}
+		$revisions = self::chartRevisions( $chart_id );
+		if ( count( $revisions ) < 2 || ! self::isEditSnapshot( reset( $revisions ) ) ) {
+			return null;
+		}
+		return reset( $revisions );
+	}
+
+	/**
+	 * Tells whether a revision is the snapshot the classic editor took when it opened.
+	 *
+	 * @param WP_Post $revision The revision.
+	 * @return bool
+	 */
+	private static function isEditSnapshot( $revision ) {
+		return '' !== get_metadata( 'post', $revision->ID, self::EDIT_SNAPSHOT, true );
+	}
+
+	/**
+	 * Shows a chart as it was saved for the rest of the request, while it holds an edit that is not saved.
+	 *
+	 * The classic editor writes an edit to the chart before it is saved. Its snapshot revision
+	 * holds the saved rows and the saved visualizer* meta, so reads of that meta are served
+	 * from the snapshot. Nothing is written to the chart.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return WP_Post|null The snapshot, whose post_content holds the saved rows, or null when no edit is open.
+	 */
+	final public static function show_saved_chart( $chart_id ) {
+		$chart_id = (int) $chart_id;
+		unset( self::$saved_snapshots[ $chart_id ] );
+		$snapshot = self::getUnsavedEditSnapshot( $chart_id );
+		if ( ! $snapshot ) {
+			return null;
+		}
+		// Adding the same filter again changes nothing.
+		add_filter( 'get_post_metadata', array( __CLASS__, 'read_saved_meta' ), 10, 4 );
+		self::$saved_snapshots[ $chart_id ] = $snapshot->ID;
+		return $snapshot;
+	}
+
+	/**
+	 * Returns a chart as it was saved, for any view of it: its saved rows while an edit is open
+	 * (see show_saved_chart()), or the chart itself.
+	 *
+	 * @param WP_Post $chart The chart.
+	 * @return WP_Post
+	 */
+	final public static function saved_chart( WP_Post $chart ) {
+		$snapshot = self::show_saved_chart( $chart->ID );
+		if ( ! $snapshot ) {
+			return $chart;
+		}
+		$chart               = clone $chart;
+		$chart->post_content = $snapshot->post_content;
+		return $chart;
+	}
+
+	/**
+	 * Returns the rows a chart is shown with in this request: its saved rows once show_saved_chart()
+	 * has shown it as saved, or its own rows. Unlike saved_chart(), it changes no later read.
+	 *
+	 * @param WP_Post $chart The chart.
+	 * @return string
+	 */
+	final public static function shown_rows( WP_Post $chart ) {
+		if ( ! isset( self::$saved_snapshots[ $chart->ID ] ) ) {
+			return $chart->post_content;
+		}
+		return (string) get_post_field( 'post_content', self::$saved_snapshots[ $chart->ID ], 'raw' );
+	}
+
+	/**
+	 * Serves the visualizer* meta of a chart shown as saved from its snapshot.
+	 *
+	 * @param mixed  $value     The value to return, or null to read the chart's own meta.
+	 * @param int    $object_id The post ID.
+	 * @param string $meta_key  The meta key.
+	 * @param bool   $single    Whether a single value is read.
+	 * @return mixed
+	 */
+	public static function read_saved_meta( $value, $object_id, $meta_key, $single ) {
+		$object_id = (int) $object_id;
+		if ( null !== $value || ! isset( self::$saved_snapshots[ $object_id ] ) || 0 !== strpos( $meta_key, 'visualizer' ) ) {
+			return $value;
+		}
+		$saved = get_metadata( 'post', self::$saved_snapshots[ $object_id ], $meta_key, false );
+		if ( $single && empty( $saved ) ) {
+			// A key the saved chart did not have reads as empty, as for any missing meta.
+			return array( '' );
+		}
+		return $saved;
+	}
+
+	/**
+	 * Deletes every revision of a chart.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return void
+	 */
+	final protected function deleteRevisions( $chart_id ) {
+		foreach ( array_keys( self::chartRevisions( $chart_id ) ) as $id ) {
+			wp_delete_post_revision( $id );
+		}
 	}
 
 	/**
@@ -495,8 +680,15 @@ class Visualizer_Module {
 		// undo revisions.
 		$revisions_found    = $this->undoRevisions( $chart_id, true );
 
-		// create revision for the edit action.
-		wp_save_post_revision( $chart_id );
+		// A lone snapshot left by an editor closed without changes can be older than the saved chart.
+		$this->deleteRevisions( $chart_id );
+
+		// create revision for the edit action, and mark it as the snapshot of this edit.
+		$snapshot_id = wp_save_post_revision( $chart_id );
+		if ( $snapshot_id && ! is_wp_error( $snapshot_id ) ) {
+			// add_post_meta() would write to the chart, not to its revision.
+			add_metadata( 'post', $snapshot_id, self::EDIT_SNAPSHOT, '1' );
+		}
 
 		if ( $revisions_found ) {
 			// fetch chart data again in case it was updated by an earlier revision.
@@ -923,6 +1115,55 @@ class Visualizer_Module {
 	public static function has_public_rows( $chart_id ) {
 		$parent_id = wp_is_post_revision( $chart_id );
 		return empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, true ) ) || 'publish' === get_post_status( $parent_id ? $parent_id : $chart_id );
+	}
+
+	/**
+	 * Marks a chart as a WooCommerce report, or unmarks it, in the request that stores its rows.
+	 *
+	 * Report rows are only for users who can view the reports, so the marker must follow the rows
+	 * that are stored. Only a user who can view the reports may unmark a chart: for anyone else the
+	 * stored rows may still be a report's.
+	 *
+	 * @param int  $chart_id  The chart ID.
+	 * @param bool $is_report Whether the rows just stored come from a WooCommerce report.
+	 * @return void
+	 */
+	public static function store_woocommerce_report_marker( $chart_id, $is_report ) {
+		if ( $is_report ) {
+			update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+			if ( ! get_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) ) {
+				update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
+			}
+		} elseif ( current_user_can( 'view_woocommerce_reports' ) ) {
+			delete_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE );
+		}
+		// Pages decide from the cached marker whether to show the chart.
+		self::forget_rendered_chart( $chart_id );
+	}
+
+	/**
+	 * Drops the render cache of a chart and changes its render version, after its rows or report marker changed.
+	 *
+	 * A page render that read the chart before the change can still store its result afterwards. It stores the
+	 * render version it read first, so pages discard that result (see render_version()).
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return void
+	 */
+	public static function forget_rendered_chart( $chart_id ) {
+		update_post_meta( $chart_id, self::RENDER_VERSION, wp_generate_uuid4() );
+		delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
+	}
+
+	/**
+	 * Reads the render version of a chart from the database, past any cached copy of the chart.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return string
+	 */
+	public static function render_version( $chart_id ) {
+		global $wpdb;
+		return (string) $wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 1", $chart_id, self::RENDER_VERSION ) );
 	}
 
 	/**

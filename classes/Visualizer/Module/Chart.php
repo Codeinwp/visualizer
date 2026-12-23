@@ -128,16 +128,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to perform this action.', 'visualizer' ) ), 403 );
 		}
 
-		$time = filter_input(
-			INPUT_POST,
-			'time',
-			FILTER_VALIDATE_INT,
-			array(
-				'options' => array(
-					'min_range' => -1,
-				),
-			)
-		);
+		$time = self::posted_json_schedule();
 
 		if ( Visualizer_Module::is_pro() ) {
 			$is_woocommerce_report = isset( $_POST['is_woocommerce_report'] ) ? filter_var( wp_unslash( $_POST['is_woocommerce_report'] ), FILTER_VALIDATE_BOOLEAN ) : false;
@@ -146,11 +137,18 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				if ( ! current_user_can( 'view_woocommerce_reports' ) ) {
 					wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to access WooCommerce reports.', 'visualizer' ) ), 403 );
 				}
-				update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+				// A schedule save stores no rows, so it marks the chart only when its stored rows come from a report, as a refresh does.
+				$report = new Visualizer_Source_Json( array( 'url' => get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true ) ) );
+				$is_json = 'Visualizer_Source_Json' === get_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, true );
+				if ( $is_json && ! empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, true ) ) && $report->isWooCommerceReport() ) {
+					update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+				}
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
-			} else {
-				delete_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE );
 			}
+			// A save from another tab stores no rows, so it keeps the marker until rows replace the report's.
+
+			// Pages decide from the cached marker whether to show the chart.
+			self::forget_rendered_chart( $chart_id );
 		}
 
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE );
@@ -161,8 +159,31 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			$schedules              = get_option( Visualizer_Plugin::CF_JSON_SCHEDULE, array() );
 			$schedules[ $chart_id ] = time() + $time * HOUR_IN_SECONDS;
 			update_option( Visualizer_Plugin::CF_JSON_SCHEDULE, $schedules );
+		} elseif ( -1 === $time ) {
+			// Stored so the chart is not refreshed on view; Setup keeps it out of the schedule list.
+			add_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, -1 );
 		}
 		wp_send_json_success();
+	}
+
+	/**
+	 * Reads the posted refresh interval of a JSON chart, in hours.
+	 *
+	 * @return int|false|null The interval, -1 for One-time, false when invalid, or null when not posted.
+	 */
+	private static function posted_json_schedule() {
+		if ( ! isset( $_POST['time'] ) ) {
+			return null;
+		}
+		return filter_var(
+			wp_unslash( $_POST['time'] ),
+			FILTER_VALIDATE_INT,
+			array(
+				'options' => array(
+					'min_range' => -1,
+				),
+			)
+		);
 	}
 
 	/**
@@ -313,22 +334,19 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			}
 		}
 
-		$time = filter_input(
-			INPUT_POST,
-			'time',
-			FILTER_VALIDATE_INT,
-			array(
-				'options' => array(
-					'min_range' => -1,
-				),
-			)
-		);
+		$time = self::posted_json_schedule();
 
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE );
 
 		if ( -1 < $time ) {
 			add_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, $time );
+		} elseif ( -1 === $time ) {
+			// Stored so the chart is not refreshed on view; Setup keeps it out of the schedule list.
+			add_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, -1 );
 		}
+
+		// The marker follows the rows stored above, whether or not the report's schedule is saved.
+		self::store_woocommerce_report_marker( $chart->ID, ! empty( $params['vz_woo_source'] ) || $source->isWooCommerceReport() );
 
 		// delete other source specific parameters.
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_DB_QUERY );
@@ -398,7 +416,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		$query  = new WP_Query( $query_args );
 		$charts = array();
 		while ( $query->have_posts() ) {
-			$chart            = $query->next_post();
+			// An edit that is open in the editor is shown as saved.
+			$chart            = self::saved_chart( $query->next_post() );
 			$chart_data       = $this->_getChartArray( $chart );
 			$chart_data['id'] = $chart->ID;
 			$chart_data['library'] = $this->load_chart_type( $chart->ID );
@@ -743,12 +762,12 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		}
 
 		if ( isset( $_POST['cancel'] ) && 1 === intval( $_POST['cancel'] ) ) {
-			// if the cancel button is clicked.
-			$this->undoRevisions( $chart_id, true );
+			// if the cancel button is clicked. Settings saved at once, such as the schedule, are undone too.
+			$this->undoRevisions( $chart_id, true, true, true );
 		} elseif ( isset( $_POST['save'] ) && 1 === intval( $_POST['save'] ) ) {
 			$this->handlePermissions();
-			// if the save button is clicked.
-			$this->undoRevisions( $chart_id, false );
+			// if the save button is clicked. A save without new rows ends the edit too.
+			$this->undoRevisions( $chart_id, false, true );
 		} else {
 			// if the edit button is clicked.
 			$this->_chart = $this->handleExistingRevisions( $chart_id, $this->_chart );
@@ -1423,6 +1442,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		$source = null;
 		$render = new Visualizer_Render_Page_Update();
 
+		// Whether the rows come from a file or an address instead of an edit of the chart's own rows.
+		$imported    = false;
 		$remote_data = false;
 		if ( isset( $_POST['remote_data'] ) && function_exists( 'wp_http_validate_url' ) ) {
 			$remote_data = wp_http_validate_url( $_POST['remote_data'] );
@@ -1437,7 +1458,9 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			if ( isset( $_POST['vz-import-time'] ) ) {
 				apply_filters( 'visualizer_pro_chart_schedule', $chart_id, $remote_data, $_POST['vz-import-time'] );
 			}
+			$imported = true;
 		} elseif ( isset( $_FILES['local_data'] ) && $_FILES['local_data']['error'] === 0 ) {
+			$imported  = true;
 			$local_ext = strtolower( pathinfo( isset( $_FILES['local_data']['name'] ) ? $_FILES['local_data']['name'] : '', PATHINFO_EXTENSION ) );
 			if ( 'xlsx' === $local_ext ) {
 				$source = new Visualizer_Source_Xlsx( $_FILES['local_data']['tmp_name'] );
@@ -1476,6 +1499,10 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 					$chart->post_content = $content;
 				}
 				wp_update_post( $chart->to_array() );
+				if ( $populate && $imported ) {
+					// Imported rows replace a report's. An edit can start from the report's own rows, so it keeps the marker.
+					self::store_woocommerce_report_marker( $chart->ID, false );
+				}
 
 				update_post_meta( $chart->ID, Visualizer_Plugin::CF_SERIES, $source->getSeries() );
 				update_post_meta( $chart->ID, Visualizer_Plugin::CF_SOURCE, $source->getSourceName() );
@@ -1760,6 +1787,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 						'post_content'  => $source->getData( get_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true ) ),
 					)
 				);
+				// Query rows replace a report's.
+				self::store_woocommerce_report_marker( $chart_id, false );
 				$render->data   = json_encode( self::sanitize_chart_data( $source->getRawData( get_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true ) ) ) );
 				$render->series = json_encode( $source->getSeries() );
 				$render->id = $chart_id;

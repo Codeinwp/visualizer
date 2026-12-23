@@ -4,7 +4,7 @@
  *
  * Lets specs plant chart data/settings meta directly, e.g. a stored-XSS
  * payload in `customcss` that UI save flows strip on submission, so
- * render-time sanitization can be verified.
+ * render-time sanitization can be verified, or the WooCommerce report marker.
  */
 add_action(
 	'rest_api_init',
@@ -25,6 +25,9 @@ add_action(
 					}
 					if ( isset( $body['series'] ) ) {
 						update_post_meta( $chart_id, 'visualizer-series', $body['series'] );
+					}
+					if ( isset( $body['woocommerce_report'] ) ) {
+						update_post_meta( $chart_id, 'visualizer-is-woocommerce-source', (bool) $body['woocommerce_report'] );
 					}
 					if ( isset( $body['content'] ) ) {
 						wp_update_post(
