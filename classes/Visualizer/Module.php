@@ -963,6 +963,8 @@ class Visualizer_Module {
 	 * Tells whether the current user can read the rows of a chart as far as WooCommerce is concerned: the chart is not
 	 * a WooCommerce report, or the user can view the reports.
 	 *
+	 * Tools → Export is not limited by this check: the `export` capability already gives access to all site content.
+	 *
 	 * @param int $chart_id The chart ID, or the ID of a chart revision.
 	 * @return bool
 	 */
