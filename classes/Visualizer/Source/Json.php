@@ -232,6 +232,10 @@ class Visualizer_Source_Json extends Visualizer_Source {
 		while ( ! is_null( $url ) && $page++ < apply_filters( 'visualizer_json_fetch_pages', 5, $this->_url ) ) {
 			$array  = $this->getJSON( $url );
 			if ( is_null( $array ) ) {
+				if ( 2 === $page && empty( $this->_error ) ) {
+					// The first page failed, so a refresh keeps the stored rows. A later page keeps the rows read before it.
+					$this->_error = esc_html__( 'Unable to read the JSON endpoint. Please try again.', 'visualizer' );
+				}
 				break;
 			}
 
@@ -505,9 +509,17 @@ class Visualizer_Source_Json extends Visualizer_Source {
 	 * @since ?
 	 *
 	 * @access public
+	 *
+	 * @param array<int, array<string, mixed>> $series The series of the chart.
+	 * @param bool                             $fetch_from_editable_table Whether the chart is an editable table, whose rows follow the order of its series.
 	 */
-	public function refresh( $series ) {
+	public function refresh( $series, $fetch_from_editable_table = false ) {
 		$this->_series = $series;
+		if ( $fetch_from_editable_table ) {
+			// This read fetches the endpoint itself, so the endpoint is read once.
+			$this->getRawData( true );
+			return true;
+		}
 		$this->fetch();
 
 		$headers    = wp_list_pluck( $this->_series, 'label' );
