@@ -148,7 +148,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				}
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
-			} else {
+			} elseif ( current_user_can( 'view_woocommerce_reports' ) ) {
+				// The stored rows still come from the report, so the marker stays for a user who cannot view reports.
 				delete_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE );
 			}
 		}
@@ -180,6 +181,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		}
 
 		$params = wp_parse_args( $_POST['params'] );
+
+		// The saved endpoint settings of a report chart can read the report.
+		if ( ! empty( $params['chart'] ) && ! self::can_read_woocommerce_report( absint( $params['chart'] ) ) ) {
+			wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to perform this action.', 'visualizer' ) ) );
+		}
 
 		$source = new Visualizer_Source_Json( $params );
 		$source->setAuth( self::saved_json_auth_for_editor( $params, isset( $params['chart'] ) ? absint( $params['chart'] ) : 0 ) );
@@ -213,6 +219,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		$chart = $chart_id ? get_post( $chart_id ) : null;
 		if ( ! $chart || Visualizer_Plugin::CPT_VISUALIZER !== $chart->post_type || ! current_user_can( 'edit_post', $chart_id ) ) {
 			wp_die();
+		}
+
+		// The saved endpoint settings of a report chart can read the report.
+		if ( ! self::can_read_woocommerce_report( $chart_id ) ) {
+			wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to perform this action.', 'visualizer' ) ) );
 		}
 
 		$source = new Visualizer_Source_Json( $params );
@@ -260,6 +271,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 		$chart_id = isset( $_GET['chart'] ) ? absint( $_GET['chart'] ) : 0;
 
 		if ( ! self::can_edit_chart( $chart_id ) ) {
+			wp_die( esc_html__( 'You do not have permission to perform this action.', 'visualizer' ), '', array( 'response' => 403 ) );
+		}
+
+		// The saved endpoint settings of a report chart can read the report.
+		if ( ! self::can_read_woocommerce_report( $chart_id ) ) {
 			wp_die( esc_html__( 'You do not have permission to perform this action.', 'visualizer' ), '', array( 'response' => 403 ) );
 		}
 
@@ -665,11 +681,13 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 						$post_meta = get_post_meta( $parent_chart_id );
 						$chart_id  = $new_chart_id;
 						foreach ( $post_meta as $key => $value ) {
-							// A copy refreshes reports with its own author's access, and it has no image until it is saved.
+							// A copy has no image until it is saved.
 							if ( strpos( $key, 'visualizer-' ) !== false && ! in_array( $key, array( Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, Visualizer_Plugin::CF_CHART_IMAGE ), true ) ) {
 								add_post_meta( $new_chart_id, $key, self::maybe_decode_content( $value[0] ) );
 							}
 						}
+						// A copy refreshes reports with the access of the user who copied it.
+						update_post_meta( $new_chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
 					}
 				}
 				do_action( 'visualizer_pro_new_chart_defaults', $chart_id );
@@ -1552,11 +1570,13 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			} else {
 				$post_meta = get_post_meta( $chart_id );
 				foreach ( $post_meta as $key => $value ) {
-					// A copy refreshes reports with its own author's access, and it has no image until it is saved.
+					// A copy has no image until it is saved.
 					if ( strpos( $key, 'visualizer-' ) !== false && ! in_array( $key, array( Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, Visualizer_Plugin::CF_CHART_IMAGE ), true ) ) {
 						add_post_meta( $new_chart_id, $key, self::maybe_decode_content( $value[0] ) );
 					}
 				}
+				// A copy refreshes reports with the access of the user who copied it.
+				update_post_meta( $new_chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
 				$redirect = esc_url(
 					add_query_arg(
 						array(
@@ -1598,6 +1618,9 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			)
 		) : '';
 		if ( $chart_id && self::can_edit_chart( $chart_id ) ) {
+			if ( ! self::can_read_woocommerce_report( $chart_id ) ) {
+				wp_send_json_error( array( 'msg' => esc_html__( 'You do not have permission to perform this action.', 'visualizer' ) ) );
+			}
 			$data   = $this->_getDataAs( $chart_id, 'csv' );
 			if ( $data ) {
 				echo wp_send_json_success( $data );

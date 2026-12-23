@@ -898,11 +898,17 @@ class Visualizer_Module {
 	 * users who can read every post of the type: the post type has an admin screen, and the user can edit
 	 * its posts of other users and read its private posts. This is the rule the Pro plugin has for the query.
 	 *
+	 * The rows of a WooCommerce report are only for users who can view the reports, whatever the status of the chart.
+	 *
 	 * @param int $chart_id The chart ID, or the ID of a chart revision.
 	 * @return bool
 	 */
 	public static function can_read_chart_rows( $chart_id ) {
-		if ( self::has_public_rows( $chart_id ) ) {
+		if ( ! self::can_read_woocommerce_report( $chart_id ) ) {
+			return false;
+		}
+
+		if ( self::rows_follow_chart_status( $chart_id ) ) {
 			return true;
 		}
 
@@ -915,14 +921,55 @@ class Visualizer_Module {
 	}
 
 	/**
-	 * Tells whether everyone who can see a chart can read its stored rows: the chart has no post-type query, or it is published.
+	 * Tells whether everyone who can see a chart can read its stored rows: the chart is not a WooCommerce report,
+	 * and it has no post-type query or it is published.
 	 *
 	 * @param int $chart_id The chart ID, or the ID of a chart revision.
 	 * @return bool
 	 */
 	public static function has_public_rows( $chart_id ) {
+		return ! self::is_woocommerce_report( $chart_id ) && self::rows_follow_chart_status( $chart_id );
+	}
+
+	/**
+	 * Tells whether the rows of a chart are readable wherever the chart is: it has no post-type query, or it is published.
+	 *
+	 * @param int $chart_id The chart ID, or the ID of a chart revision.
+	 * @return bool
+	 */
+	private static function rows_follow_chart_status( $chart_id ) {
 		$parent_id = wp_is_post_revision( $chart_id );
 		return empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_FILTER_CONFIG, true ) ) || 'publish' === get_post_status( $parent_id ? $parent_id : $chart_id );
+	}
+
+	/**
+	 * Tells whether a chart stores the rows of a WooCommerce report.
+	 *
+	 * A revision has the marker that its chart had when the revision was saved. The current marker of the chart counts too.
+	 *
+	 * The marker is set when the schedule of a WooCommerce report is saved. It is a known gap that the data writers,
+	 * such as setJsonData(), do not set it yet; that is fixed together with the other changes to those writers.
+	 *
+	 * @param int $chart_id The chart ID, or the ID of a chart revision.
+	 * @return bool
+	 */
+	public static function is_woocommerce_report( $chart_id ) {
+		$parent_id = wp_is_post_revision( $chart_id );
+		return ! empty( get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true ) )
+			|| ( $parent_id && ! empty( get_post_meta( $parent_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true ) ) );
+	}
+
+	/**
+	 * Tells whether the current user can read the rows of a chart as far as WooCommerce is concerned: the chart is not
+	 * a WooCommerce report, or the user can view the reports.
+	 *
+	 * Tools → Export is not limited by this check: the `export` capability already gives access to all site content.
+	 *
+	 * @param int $chart_id The chart ID, or the ID of a chart revision.
+	 * @return bool
+	 */
+	public static function can_read_woocommerce_report( $chart_id ) {
+		return ! self::is_woocommerce_report( $chart_id ) || current_user_can( 'view_woocommerce_reports' );
 	}
 
 	/**
