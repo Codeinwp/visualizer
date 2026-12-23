@@ -740,12 +740,13 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		// Get chart from cache. An open edit is not cached, so its end shows at once.
 		$chart = $snapshot ? false : get_transient( $cache_key );
 		if ( $chart ) {
-			if ( Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ) {
+			// A render that read the chart before a report marker change can store its result after it.
+			$same_marker = isset( $chart['is_woocommerce_report'] ) && (bool) $chart['is_woocommerce_report'] === (bool) get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+			if ( $same_marker && Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ) {
 				return $chart;
 			}
-			// The chart was deleted after it was cached.
+			// The chart was deleted or its marker changed after it was cached.
 			delete_transient( $cache_key );
-			return false;
 		}
 
 		// Get chart by ID.
