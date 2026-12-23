@@ -67,27 +67,9 @@ class Visualizer_Module_AMP extends Visualizer_Module {
 	 * Loads the alternate view of the chart.
 	 */
 	public function get_chart( $chart, $data, $series, $settings ) {
-		// let's check if there is a view parameter in the GET request.
-		$view   = isset( $_GET['view'] ) ? $_GET['view'] : null;
-
-		if ( ! empty( $view ) ) {
-			// attachmend id?
-			if ( is_numeric( $view ) ) {
-				$view = wp_get_attachment_url( $view );
-			}
-
-			$attributes = wp_check_filetype( $view );
-			if ( $attributes && false !== strpos( $attributes['type'], 'image/' ) ) {
-				// absolute url or relative?
-				if ( 0 !== strpos( $view, 'http' ) ) {
-					$view = site_url( $view );
-				}
-				$view = '<img src="' . $view . '">';
-			}
-
-			if ( ! empty( $view ) ) {
-				return $view;
-			}
+		$image = $this->get_view_image_url();
+		if ( '' !== $image ) {
+			return '<img src="' . esc_url( $image ) . '">';
 		}
 
 		$view = apply_filters( 'visualizer_amp_view', null, $chart, $data, $series, $settings );
@@ -99,5 +81,51 @@ class Visualizer_Module_AMP extends Visualizer_Module {
 			$output = $this->_getDataAs( $chart->ID, 'print' );
 		}
 		return $output['csv'];
+	}
+
+	/**
+	 * Returns the image URL that the `view` query parameter asks for, or an empty string.
+	 *
+	 * The parameter takes an image attachment ID, or the URL or site path of an image file.
+	 *
+	 * @return string
+	 */
+	private function get_view_image_url() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display option on a public page.
+		if ( ! isset( $_GET['view'] ) || ! is_string( $_GET['view'] ) ) {
+			return '';
+		}
+		// The value is only used as a URL, which esc_url() encodes on output. Keep percent-encoded characters intact.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only display option on a public page; validated below and escaped on output.
+		$view = trim( wp_unslash( $_GET['view'] ) );
+		if ( '' === $view ) {
+			return '';
+		}
+
+		if ( ctype_digit( $view ) ) {
+			$attachment_id = absint( $view );
+			if ( ! wp_attachment_is_image( $attachment_id ) ) {
+				return '';
+			}
+			$url = wp_get_attachment_url( $attachment_id );
+			return is_string( $url ) ? $url : '';
+		}
+
+		$parts = wp_parse_url( $view );
+		if ( ! is_array( $parts ) || empty( $parts['path'] ) ) {
+			return '';
+		}
+		$scheme = isset( $parts['scheme'] ) ? strtolower( $parts['scheme'] ) : '';
+		if ( '' !== $scheme && ( ! in_array( $scheme, array( 'http', 'https' ), true ) || empty( $parts['host'] ) ) ) {
+			return '';
+		}
+
+		$attributes = wp_check_filetype( $parts['path'] );
+		if ( ! is_string( $attributes['type'] ) || 0 !== strpos( $attributes['type'], 'image/' ) ) {
+			return '';
+		}
+
+		$url = '' !== $scheme ? $view : site_url( $view );
+		return (string) esc_url_raw( $url, array( 'http', 'https' ) );
 	}
 }
