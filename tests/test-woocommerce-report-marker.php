@@ -443,6 +443,38 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * A page render that read a chart before its marker changed can store its result after the change. Pages then
+	 * read the chart again instead of that result.
+	 */
+	public function test_page_ignores_cache_stored_before_marker_change() {
+		$this->log_in( true );
+		$chart_id = $this->create_chart( true );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, 1 );
+		$this->assertTrue( (bool) $this->cached_marker( $chart_id ) );
+
+		// The writer stores CSV rows and clears the marker, and the render then stores what it read before.
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, '' );
+
+		$this->assertFalse( (bool) $this->cached_marker( $chart_id ) );
+	}
+
+	/**
+	 * Restoring a revision replaces the rows and the marker, so pages stop using the cached ones.
+	 */
+	public function test_revision_restore_drops_render_cache() {
+		$this->log_in( true );
+		$chart_id = $this->create_chart();
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, 1 );
+		$revision_id = wp_save_post_revision( $chart_id );
+		$this->assertIsInt( $revision_id );
+		$this->cached_marker( $chart_id );
+
+		do_action( 'wp_restore_post_revision', $chart_id, $revision_id );
+
+		$this->assertFalse( get_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id ) );
+	}
+
+	/**
 	 * The marker that pages read for a chart: render it, then read its render cache.
 	 *
 	 * @param int $chart_id The chart ID.
