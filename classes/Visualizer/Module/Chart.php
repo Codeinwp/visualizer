@@ -148,7 +148,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			// A save from another tab stores no rows, so it keeps the marker until rows replace the report's.
 
 			// Pages decide from the cached marker whether to show the chart.
-			delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
+			self::forget_rendered_chart( $chart_id );
 		}
 
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE );

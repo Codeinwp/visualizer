@@ -79,6 +79,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addAction( 'transition_post_status', 'delete_image_after_status_change', null, 10, 3 );
 		$this->_addAction( 'transition_post_status', 'clear_cache_after_status_change', null, 10, 3 );
 		$this->_addAction( 'before_delete_post', 'forget_deleted_chart' );
+		$this->_addAction( 'save_post_' . Visualizer_Plugin::CPT_VISUALIZER, 'forget_saved_chart' );
 		$this->_addFilter( 'pre_update_option_' . Visualizer_Plugin::CF_JSON_SCHEDULE, 'drop_one_time_json_schedules' );
 		$this->_addFilter( 'option_' . Visualizer_Plugin::CF_JSON_SCHEDULE, 'drop_one_time_json_schedules' );
 		$this->_addFilter( 'xmlrpc_enabled', 'restrict_xmlrpc_to_readable_rows' );
@@ -440,6 +441,16 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		if ( Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $post_id ) ) {
 			delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $post_id );
 		}
+	}
+
+	/**
+	 * Lets pages render a chart again after its rows were saved.
+	 *
+	 * @param int $post_id The post ID.
+	 * @return void
+	 */
+	public function forget_saved_chart( $post_id ) {
+		self::forget_rendered_chart( $post_id );
 	}
 
 	/**

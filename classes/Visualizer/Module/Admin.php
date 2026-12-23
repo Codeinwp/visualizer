@@ -255,7 +255,7 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 				}
 			}
 			// Pages read the rows and the report marker from the render cache.
-			delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $post_id );
+			self::forget_rendered_chart( $post_id );
 		}
 	}
 

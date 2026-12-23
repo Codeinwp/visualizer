@@ -475,6 +475,98 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * A page render that read a report chart's rows before an editor switched it to CSV rows, and its marker after,
+	 * stores report rows without the marker. Pages read the chart again instead of serving them.
+	 */
+	public function test_page_ignores_report_rows_cached_with_new_marker() {
+		$this->log_in( true );
+		$chart_id = $this->create_chart( true );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, 1 );
+		$module  = Visualizer_Plugin::instance()->getModule( Visualizer_Module_AIBuilder::NAME );
+		$persist = new ReflectionMethod( $module, '_persist' );
+		$persist->setAccessible( true );
+		$rows = new Visualizer_Source_Csv( VISUALIZER_ABSPATH . '/samples/pie.csv' );
+		$rows->fetch();
+
+		$this->render_while_writing(
+			$chart_id,
+			function () use ( $persist, $module, $chart_id, $rows ) {
+				$persist->invoke( $module, $chart_id, $rows );
+			}
+		);
+
+		$this->assertSame( get_post_field( 'post_content', $chart_id ), $this->served_rows( $chart_id ) );
+	}
+
+	/**
+	 * A page render that read a chart's rows before they were replaced stores the old rows. Pages read the chart
+	 * again instead of serving them, also when the marker did not change.
+	 */
+	public function test_page_ignores_rows_cached_before_they_changed() {
+		$this->log_in( true );
+		$chart_id = $this->create_chart();
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, 1 );
+
+		$this->render_while_writing(
+			$chart_id,
+			function () use ( $chart_id ) {
+				wp_update_post(
+					array(
+						'ID'           => $chart_id,
+						'post_content' => serialize( array( array( 'NEW', 2 ) ) ),
+					)
+				);
+			}
+		);
+
+		$this->assertSame( serialize( array( array( 'NEW', 2 ) ) ), $this->served_rows( $chart_id ) );
+
+		// Another request replaces the rows after this request loaded the chart: the render reads them afresh.
+		global $wpdb;
+		get_post( $chart_id );
+		$wpdb->update( $wpdb->posts, array( 'post_content' => serialize( array( array( 'LATEST', 3 ) ) ) ), array( 'ID' => $chart_id ) );
+		$wpdb->update( $wpdb->postmeta, array( 'meta_value' => 'other-request' ), array( 'post_id' => $chart_id, 'meta_key' => Visualizer_Module::RENDER_VERSION ) );
+		delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
+		$this->assertSame( serialize( array( array( 'LATEST', 3 ) ) ), $this->served_rows( $chart_id ) );
+	}
+
+	/**
+	 * Render a chart on a page while a writer runs after the render read the rows and before it read the meta.
+	 *
+	 * @param int      $chart_id The chart ID.
+	 * @param callable $writer   The write that lands during the render.
+	 * @return void
+	 */
+	private function render_while_writing( $chart_id, $writer ) {
+		$done   = false;
+		$inject = function ( $value, $object_id, $meta_key ) use ( &$done, $chart_id, $writer ) {
+			if ( ! $done && (int) $object_id === $chart_id && Visualizer_Plugin::CF_SETTINGS === $meta_key ) {
+				$done = true;
+				$writer();
+			}
+			return $value;
+		};
+		add_filter( 'get_post_metadata', $inject, 1, 3 );
+		Visualizer_Plugin::instance()->getModule( Visualizer_Module_Frontend::NAME )->renderChart( array( 'id' => $chart_id ) );
+		remove_filter( 'get_post_metadata', $inject, 1 );
+		$this->assertTrue( $done );
+		$this->assertIsArray( get_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id ), 'The render stores what it read.' );
+	}
+
+	/**
+	 * The rows that pages show for a chart: render it, then read its render cache.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return string The serialized rows.
+	 */
+	private function served_rows( $chart_id ) {
+		Visualizer_Plugin::instance()->getModule( Visualizer_Module_Frontend::NAME )->renderChart( array( 'id' => $chart_id ) );
+		$cache = get_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
+		$this->assertIsArray( $cache );
+		return $cache['chart']->post_content;
+	}
+
+	/**
 	 * The marker that pages read for a chart: render it, then read its render cache.
 	 *
 	 * @param int $chart_id The chart ID.

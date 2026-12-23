@@ -171,6 +171,11 @@ class Visualizer_Module {
 	private static $saved_snapshots = array();
 
 	/**
+	 * The post meta key of a chart's render version, which changes whenever its rows or report marker change.
+	 */
+	const RENDER_VERSION = '_visualizer_render_version';
+
+	/**
 	 * A wrapper around the actual function _getDataAs. This function is invoked as a filter.
 	 *
 	 * @since 3.2.0
@@ -1103,7 +1108,32 @@ class Visualizer_Module {
 			delete_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE );
 		}
 		// Pages decide from the cached marker whether to show the chart.
+		self::forget_rendered_chart( $chart_id );
+	}
+
+	/**
+	 * Drops the render cache of a chart and changes its render version, after its rows or report marker changed.
+	 *
+	 * A page render that read the chart before the change can still store its result afterwards. It stores the
+	 * render version it read first, so pages discard that result (see render_version()).
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return void
+	 */
+	public static function forget_rendered_chart( $chart_id ) {
+		update_post_meta( $chart_id, self::RENDER_VERSION, wp_generate_uuid4() );
 		delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
+	}
+
+	/**
+	 * Reads the render version of a chart from the database, past any cached copy of the chart.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return string
+	 */
+	public static function render_version( $chart_id ) {
+		global $wpdb;
+		return (string) $wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 1", $chart_id, self::RENDER_VERSION ) );
 	}
 
 	/**

@@ -740,13 +740,21 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		// Get chart from cache. An open edit is not cached, so its end shows at once.
 		$chart = $snapshot ? false : get_transient( $cache_key );
 		if ( $chart ) {
-			// A render that read the chart before a report marker change can store its result after it.
-			$same_marker = isset( $chart['is_woocommerce_report'] ) && (bool) $chart['is_woocommerce_report'] === (bool) get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
-			if ( $same_marker && Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ) {
+			// A render that read the chart before its rows or report marker changed can store its result after them.
+			$same_marker  = isset( $chart['is_woocommerce_report'] ) && (bool) $chart['is_woocommerce_report'] === (bool) get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
+			$same_version = isset( $chart['render_version'] ) && self::render_version( $chart_id ) === $chart['render_version'];
+			if ( $same_marker && $same_version && Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $chart_id ) ) {
 				return $chart;
 			}
-			// The chart was deleted or its marker changed after it was cached.
+			// The chart was deleted or changed after it was cached.
 			delete_transient( $cache_key );
+		}
+
+		// Read the render version before the chart, and read the chart afresh, so a change after this point changes the version.
+		$render_version = $snapshot ? '' : self::render_version( $chart_id );
+		if ( ! $snapshot ) {
+			wp_cache_delete( $chart_id, 'posts' );
+			wp_cache_delete( $chart_id, 'post_meta' );
 		}
 
 		// Get chart by ID.
@@ -775,6 +783,7 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 				'series'                => $series,
 				'is_woocommerce_report' => $is_woocommerce_report,
 				'edit_open'             => (bool) $snapshot,
+				'render_version'        => $render_version,
 			);
 
 			// Put the results in a transient. Expire after 12 hours.
