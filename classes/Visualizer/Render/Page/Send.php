@@ -43,9 +43,18 @@ class Visualizer_Render_Page_Send extends Visualizer_Render_Page {
 			echo '<head>';
 				echo '<script type="text/javascript">';
 					echo '(function() {';
+						echo 'var text = ', wp_json_encode( $this->text ), ';';
 						echo 'var win = window.dialogArguments || opener || parent || top;';
-						echo 'if (win.send_to_editor) {';
-							echo "win.send_to_editor('", $this->text, "');";
+						echo 'var send;';
+						echo 'try {';
+							echo 'send = win.send_to_editor;';
+						echo '} catch (e) {';
+							// An isolated block editor page (WordPress 7.2+ in Chrome) cannot be called directly, so message it instead.
+							echo 'win.postMessage({ visualizerSendToEditor: text }, window.location.origin);';
+							echo 'return;';
+						echo '}';
+						echo 'if (send) {';
+							echo 'win.send_to_editor(text);';
 						echo '}';
 					echo '})();';
 				echo '</script>';
