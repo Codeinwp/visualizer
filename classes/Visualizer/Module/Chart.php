@@ -144,10 +144,11 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 					update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
 				}
 				update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, get_current_user_id() );
-			} elseif ( current_user_can( 'view_woocommerce_reports' ) ) {
-				// The stored rows still come from the report, so the marker stays for a user who cannot view reports.
-				delete_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE );
 			}
+			// A save from another tab stores no rows, so it keeps the marker until rows replace the report's.
+
+			// Pages decide from the cached marker whether to show the chart.
+			delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
 		}
 
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE );
