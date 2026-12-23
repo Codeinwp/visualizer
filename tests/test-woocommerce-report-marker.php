@@ -293,15 +293,19 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * Saving the schedule of a report chart as another source keeps the marker for a user who cannot view reports,
-	 * because the stored rows still come from the report.
+	 * Saving the schedule of a report chart from another tab keeps the marker, because the stored rows still come
+	 * from the report.
 	 */
-	public function test_schedule_save_keeps_marker_for_user_without_report_access() {
+	public function test_schedule_save_from_other_tab_keeps_marker() {
 		$this->log_in( false );
 		$chart_id = $this->create_chart( true );
 
 		$this->save_schedule( $chart_id, 'false' );
+		$this->assertTrue( $this->is_marked( $chart_id ) );
 
+		// It stores no rows, so it keeps the marker for a user who can view reports too.
+		$this->log_in( true );
+		$this->save_schedule( $chart_id, 'false' );
 		$this->assertTrue( $this->is_marked( $chart_id ) );
 	}
 
@@ -414,6 +418,41 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 		}
 		$this->assertStringContainsString( 'canvas.data', $this->_last_response );
 		$this->_last_response = '';
+	}
+
+	/**
+	 * Pages show or hide a chart from the marker in its render cache, so a marker write drops that cache.
+	 */
+	public function test_marker_write_drops_render_cache() {
+		$this->log_in( true );
+		$chart_id = $this->create_chart( true );
+		// A scheduled chart is not refreshed by the page, which would drop the cache too.
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, 1 );
+		$this->assertTrue( (bool) $this->cached_marker( $chart_id ) );
+
+		// Every row writer sets the marker through this helper.
+		Visualizer_Module::store_woocommerce_report_marker( $chart_id, false );
+		$this->assertFalse( (bool) $this->cached_marker( $chart_id ), 'Rows that replaced a report must show.' );
+
+		// A WooCommerce schedule save that marks the chart hides it at once.
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SOURCE, 'Visualizer_Source_Json' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, self::REPORT_URL );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_WOOCOMMERCE_SOURCE, 'sales' );
+		$this->save_schedule( $chart_id, 'true' );
+		$this->assertTrue( (bool) $this->cached_marker( $chart_id ) );
+	}
+
+	/**
+	 * The marker that pages read for a chart: render it, then read its render cache.
+	 *
+	 * @param int $chart_id The chart ID.
+	 * @return mixed The cached marker.
+	 */
+	private function cached_marker( $chart_id ) {
+		Visualizer_Plugin::instance()->getModule( Visualizer_Module_Frontend::NAME )->renderChart( array( 'id' => $chart_id ) );
+		$cache = get_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
+		$this->assertIsArray( $cache );
+		return $cache['is_woocommerce_report'];
 	}
 
 	/**

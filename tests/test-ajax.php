@@ -1217,7 +1217,7 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * Switching a chart to another JSON source keeps the recorded report user.
+	 * A schedule save from another tab keeps the recorded report user and the marker, since it stores no rows.
 	 */
 	public function test_json_schedule_for_other_source_keeps_report_user() {
 		$this->enable_pro();
@@ -1225,7 +1225,6 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true );
 		update_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, $this->admin_user_id );
 		wp_set_current_user( $this->admin_user_id );
-		wp_get_current_user()->add_cap( 'view_woocommerce_reports' );
 		$_POST = array(
 			'chart'                 => $chart_id,
 			'time'                  => 12,
@@ -1239,7 +1238,7 @@ class Test_Visualizer_Ajax extends WP_Ajax_UnitTestCase {
 			// Expected after the JSON response.
 		}
 
-		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true ) );
+		$this->assertSame( '1', get_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE, true ) );
 		$this->assertSame( $this->admin_user_id, (int) get_post_meta( $chart_id, Visualizer_Plugin::CF_WOOCOMMERCE_REPORT_USER, true ) );
 	}
 

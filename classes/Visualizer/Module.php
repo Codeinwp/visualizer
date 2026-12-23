@@ -1102,6 +1102,8 @@ class Visualizer_Module {
 		} elseif ( current_user_can( 'view_woocommerce_reports' ) ) {
 			delete_post_meta( $chart_id, Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE );
 		}
+		// Pages decide from the cached marker whether to show the chart.
+		delete_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
 	}
 
 	/**
