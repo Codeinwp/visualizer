@@ -1568,7 +1568,8 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 			$data['attributes']['plan'] = $license_plan;
 		}
 
-		if ( ! empty( $license_key ) ) {
+		// The survey loads for everyone who can open the plugin's pages, but only administrators can manage the license.
+		if ( ! empty( $license_key ) && current_user_can( 'manage_options' ) ) {
 			$data['attributes']['license_key'] = apply_filters( 'themeisle_sdk_secret_masking', $license_key );
 		}
 
@@ -1637,7 +1638,8 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 
 		$url_params    = array(
 			'utm_term' => $is_pro ? 'plan-' . $plan : 'free',
-			'lkey'     => ! empty( $license ) ? $license : false,
+			// The sale link can show to users who cannot manage the license, such as on the plugins page.
+			'lkey'     => ! empty( $license ) && current_user_can( 'manage_options' ) ? $license : false,
 			'expired'  => $is_expired ? '1' : false,
 		);
 
