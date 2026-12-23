@@ -30,6 +30,42 @@
 class Visualizer_Module {
 
 	/**
+	 * The CSS properties the chart sidebars offer for customcss.
+	 *
+	 * @var string[]
+	 */
+	const CSS_PROPERTIES = array( 'color', 'background-color', 'transform' );
+
+	/**
+	 * The CSS colour keywords accepted in customcss: the named colours, transparent and currentcolor.
+	 *
+	 * @var string[]
+	 */
+	const COLOR_KEYWORDS = array(
+		'aliceblue', 'antiquewhite', 'aqua', 'aquamarine', 'azure', 'beige', 'bisque', 'black',
+		'blanchedalmond', 'blue', 'blueviolet', 'brown', 'burlywood', 'cadetblue', 'chartreuse',
+		'chocolate', 'coral', 'cornflowerblue', 'cornsilk', 'crimson', 'cyan', 'darkblue', 'darkcyan',
+		'darkgoldenrod', 'darkgray', 'darkgreen', 'darkgrey', 'darkkhaki', 'darkmagenta', 'darkolivegreen',
+		'darkorange', 'darkorchid', 'darkred', 'darksalmon', 'darkseagreen', 'darkslateblue',
+		'darkslategray', 'darkslategrey', 'darkturquoise', 'darkviolet', 'deeppink', 'deepskyblue',
+		'dimgray', 'dimgrey', 'dodgerblue', 'firebrick', 'floralwhite', 'forestgreen', 'fuchsia',
+		'gainsboro', 'ghostwhite', 'gold', 'goldenrod', 'gray', 'green', 'greenyellow', 'grey', 'honeydew',
+		'hotpink', 'indianred', 'indigo', 'ivory', 'khaki', 'lavender', 'lavenderblush', 'lawngreen',
+		'lemonchiffon', 'lightblue', 'lightcoral', 'lightcyan', 'lightgoldenrodyellow', 'lightgray',
+		'lightgreen', 'lightgrey', 'lightpink', 'lightsalmon', 'lightseagreen', 'lightskyblue',
+		'lightslategray', 'lightslategrey', 'lightsteelblue', 'lightyellow', 'lime', 'limegreen', 'linen',
+		'magenta', 'maroon', 'mediumaquamarine', 'mediumblue', 'mediumorchid', 'mediumpurple',
+		'mediumseagreen', 'mediumslateblue', 'mediumspringgreen', 'mediumturquoise', 'mediumvioletred',
+		'midnightblue', 'mintcream', 'mistyrose', 'moccasin', 'navajowhite', 'navy', 'oldlace', 'olive',
+		'olivedrab', 'orange', 'orangered', 'orchid', 'palegoldenrod', 'palegreen', 'paleturquoise',
+		'palevioletred', 'papayawhip', 'peachpuff', 'peru', 'pink', 'plum', 'powderblue', 'purple',
+		'rebeccapurple', 'red', 'rosybrown', 'royalblue', 'saddlebrown', 'salmon', 'sandybrown', 'seagreen',
+		'seashell', 'sienna', 'silver', 'skyblue', 'slateblue', 'slategray', 'slategrey', 'snow',
+		'springgreen', 'steelblue', 'tan', 'teal', 'thistle', 'tomato', 'turquoise', 'violet', 'wheat',
+		'white', 'whitesmoke', 'yellow', 'yellowgreen', 'transparent', 'currentcolor',
+	);
+
+	/**
 	 * The instance of wpdb class.
 	 *
 	 * @since 1.0.0
@@ -642,8 +678,13 @@ class Visualizer_Module {
 
 		$classes    = array();
 		$css        = '<style type="text/css" name="visualizer-custom-css" id="customcss-' . $id . '">';
+
+		// Class names are generated here from customcss only; a stored list is never used.
+		if ( isset( $settings['cssClassNames'] ) ) {
+			unset( $settings['cssClassNames'] );
+		}
 		if ( ! empty( $settings['customcss'] ) ) {
-			foreach ( $settings['customcss'] as $name => $element ) {
+			foreach ( self::sanitize_custom_css( $settings['customcss'] ) as $name => $element ) {
 				$attributes = array();
 				foreach ( $element as $property => $value ) {
 					$attributes[]   = $this->handle_css_property( $property, $value );
@@ -655,7 +696,9 @@ class Visualizer_Module {
 					$classes[ $name ] = $class_name;
 				}
 			}
-			$settings['cssClassNames']  = $classes;
+			if ( ! empty( $classes ) ) {
+				$settings['cssClassNames']  = $classes;
+			}
 		}
 
 		$img_path = VISUALIZER_ABSURL . 'images';
@@ -672,20 +715,104 @@ class Visualizer_Module {
 	 * Handles CSS properties that might need special syntax.
 	 *
 	 * @access private
-	 * @param string $property The name of the css property.
-	 * @param string $value The value of the css property.
+	 * @param string           $property The name of the css property.
+	 * @param string|int|float $value The value of the css property.
+	 * @return string
 	 */
 	private function handle_css_property( $property, $value ) {
-		if ( empty( $property ) || empty( $value ) ) {
+		if ( empty( $property ) || '' === $value ) {
 			return '';
 		}
 
+		$value = trim( (string) $value );
 		switch ( $property ) {
 			case 'transform':
 				$value  = 'rotate(' . $value . 'deg)';
 				break;
 		}
 		return $property . ': ' . $value;
+	}
+
+	/**
+	 * Keeps only the customcss entries the chart sidebars write: element names made of
+	 * class characters, the color, background-color and transform properties, and
+	 * values in a colour format (or a number for transform). Empty values are kept.
+	 *
+	 * @param mixed $customcss The customcss setting.
+	 * @return array<string, array<string, string|int|float>>
+	 */
+	public static function sanitize_custom_css( $customcss ) {
+		$clean = array();
+		if ( ! is_array( $customcss ) ) {
+			return $clean;
+		}
+		foreach ( $customcss as $name => $element ) {
+			if ( ! is_string( $name ) || ! preg_match( '/^[A-Za-z0-9_-]+$/', $name ) || ! is_array( $element ) ) {
+				continue;
+			}
+			$properties = array();
+			foreach ( $element as $property => $value ) {
+				if ( ! in_array( $property, self::CSS_PROPERTIES, true ) || ! ( is_string( $value ) || is_int( $value ) || is_float( $value ) ) ) {
+					continue;
+				}
+				if ( '' === $value || self::is_valid_css_value( $property, $value ) ) {
+					$properties[ $property ] = $value;
+				}
+			}
+			if ( ! empty( $properties ) ) {
+				$clean[ $name ] = $properties;
+			}
+		}
+		return $clean;
+	}
+
+	/**
+	 * Whether a customcss value has the format its property expects.
+	 *
+	 * @param string           $property A property from CSS_PROPERTIES.
+	 * @param string|int|float $value    The value.
+	 * @return bool
+	 */
+	private static function is_valid_css_value( $property, $value ) {
+		$value = trim( (string) $value );
+		if ( 'transform' === $property ) {
+			// A number as the rotation field (an HTML number input) saves it, e.g. 45, -12.5, .5 or 1e2.
+			return (bool) preg_match( '/^-?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?$/i', $value );
+		}
+		// Hex, rgb()/rgba()/hsl()/hsla() with three components and an optional alpha, as the colour pickers save them, or a colour keyword.
+		$part     = '[-+]?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?(?:%|deg|grad|rad|turn)?';
+		$commas   = $part . '\s*,\s*' . $part . '\s*,\s*' . $part . '(?:\s*,\s*' . $part . ')?';
+		$spaces   = $part . '\s+' . $part . '\s+' . $part . '(?:\s*\/\s*' . $part . ')?';
+		$function = '(?:rgba?|hsla?)\(\s*(?:' . $commas . '|' . $spaces . ')\s*\)';
+		return (bool) preg_match( '/^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|' . $function . ')$/i', $value )
+			|| in_array( strtolower( $value ), self::COLOR_KEYWORDS, true );
+	}
+
+	/**
+	 * Sanitizes chart settings received from a settings form or the upsert-chart ability.
+	 *
+	 * Strips tags from every value, drops the generated cssClassNames list and keeps
+	 * only well-formed customcss entries.
+	 *
+	 * @param array<string, mixed> $settings The received settings.
+	 * @return array<string, mixed>
+	 */
+	public static function sanitize_settings_input( array $settings ) {
+		return self::remove_invalid_css_settings( map_deep( $settings, 'sanitize_textarea_field' ) );
+	}
+
+	/**
+	 * Drops the generated cssClassNames list and keeps only well-formed customcss entries.
+	 *
+	 * @param array<string, mixed> $settings Chart settings.
+	 * @return array<string, mixed>
+	 */
+	public static function remove_invalid_css_settings( array $settings ) {
+		unset( $settings['cssClassNames'] );
+		if ( array_key_exists( 'customcss', $settings ) ) {
+			$settings['customcss'] = self::sanitize_custom_css( $settings['customcss'] );
+		}
+		return $settings;
 	}
 
 	/**

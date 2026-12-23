@@ -23,6 +23,12 @@ add_action(
 					if ( isset( $body['settings'] ) ) {
 						update_post_meta( $chart_id, 'visualizer-settings', $body['settings'] );
 					}
+					if ( isset( $body['type'] ) ) {
+						update_post_meta( $chart_id, 'visualizer-chart-type', sanitize_key( $body['type'] ) );
+					}
+					if ( isset( $body['library'] ) ) {
+						update_post_meta( $chart_id, 'visualizer-chart-library', sanitize_text_field( $body['library'] ) );
+					}
 					if ( isset( $body['series'] ) ) {
 						update_post_meta( $chart_id, 'visualizer-series', $body['series'] );
 					}
