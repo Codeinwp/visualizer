@@ -531,16 +531,50 @@ class Test_Visualizer_Woocommerce_Report_Marker extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * Render a chart on a page while a writer runs after the render read the rows and before it read the meta.
+	 * A page render that read a chart's settings before an upsert changed them stores the old settings. Pages read
+	 * the chart again instead of serving them.
+	 */
+	public function test_page_ignores_settings_cached_before_they_changed() {
+		$this->log_in( true );
+		$chart_id = $this->create_chart();
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_SCHEDULE, 1 );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_SETTINGS, array( 'title' => 'Old title' ) );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_TYPE, 'pie' );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_LIBRARY, 'GoogleCharts' );
+		$module = Visualizer_Plugin::instance()->getModule( Visualizer_Module_Abilities::NAME );
+
+		$this->render_while_writing(
+			$chart_id,
+			function () use ( $module, $chart_id ) {
+				$this->assertNotWPError(
+					$module->executeUpsertChart(
+						array(
+							'chart_id' => $chart_id,
+							'options'  => array( 'title' => 'New title' ),
+						)
+					)
+				);
+			},
+			Visualizer_Plugin::CF_IS_WOOCOMMERCE_SOURCE
+		);
+
+		$this->served_rows( $chart_id );
+		$cache = get_transient( Visualizer_Plugin::CF_CHART_CACHE . '_' . $chart_id );
+		$this->assertSame( 'New title', $cache['settings']['title'] );
+	}
+
+	/**
+	 * Render a chart on a page while a writer runs after the render read the rows, just before it reads a meta key.
 	 *
 	 * @param int      $chart_id The chart ID.
 	 * @param callable $writer   The write that lands during the render.
+	 * @param string   $at       The meta key the render is about to read when the writer runs.
 	 * @return void
 	 */
-	private function render_while_writing( $chart_id, $writer ) {
+	private function render_while_writing( $chart_id, $writer, $at = Visualizer_Plugin::CF_SETTINGS ) {
 		$done   = false;
-		$inject = function ( $value, $object_id, $meta_key ) use ( &$done, $chart_id, $writer ) {
-			if ( ! $done && (int) $object_id === $chart_id && Visualizer_Plugin::CF_SETTINGS === $meta_key ) {
+		$inject = function ( $value, $object_id, $meta_key ) use ( &$done, $chart_id, $writer, $at ) {
+			if ( ! $done && (int) $object_id === $chart_id && $at === $meta_key ) {
 				$done = true;
 				$writer();
 			}

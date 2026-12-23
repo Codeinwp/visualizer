@@ -80,6 +80,9 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$this->_addAction( 'transition_post_status', 'clear_cache_after_status_change', null, 10, 3 );
 		$this->_addAction( 'before_delete_post', 'forget_deleted_chart' );
 		$this->_addAction( 'save_post_' . Visualizer_Plugin::CPT_VISUALIZER, 'forget_saved_chart' );
+		$this->_addAction( 'added_post_meta', 'forget_chart_after_meta_change', null, 10, 3 );
+		$this->_addAction( 'updated_post_meta', 'forget_chart_after_meta_change', null, 10, 3 );
+		$this->_addAction( 'deleted_post_meta', 'forget_chart_after_meta_change', null, 10, 3 );
 		$this->_addFilter( 'pre_update_option_' . Visualizer_Plugin::CF_JSON_SCHEDULE, 'drop_one_time_json_schedules' );
 		$this->_addFilter( 'option_' . Visualizer_Plugin::CF_JSON_SCHEDULE, 'drop_one_time_json_schedules' );
 		$this->_addFilter( 'xmlrpc_enabled', 'restrict_xmlrpc_to_readable_rows' );
@@ -451,6 +454,20 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 	 */
 	public function forget_saved_chart( $post_id ) {
 		self::forget_rendered_chart( $post_id );
+	}
+
+	/**
+	 * Lets pages render a chart again after a write of its visualizer* meta, which pages cache with its rows.
+	 *
+	 * @param int|array<int, int> $meta_ids  The meta ID or IDs.
+	 * @param int                 $object_id The post ID.
+	 * @param string              $meta_key  The meta key.
+	 * @return void
+	 */
+	public function forget_chart_after_meta_change( $meta_ids, $object_id, $meta_key ) {
+		if ( 0 === strpos( (string) $meta_key, 'visualizer' ) && Visualizer_Plugin::CPT_VISUALIZER === get_post_type( $object_id ) ) {
+			self::forget_rendered_chart( $object_id );
+		}
 	}
 
 	/**
