@@ -67,6 +67,8 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 		$this->_addAction( 'load-visualizer_page_visualizer-setup-wizard', 'enqueueScripts' );
 		$this->_addAction( 'visualizer_enqueue_scripts', 'enqueueScripts' );
 		$this->_addFilter( 'visualizer_get_language', 'getLanguage' );
+		// Pro reads chart rows after this filter too, also in releases that do not check WooCommerce reports themselves.
+		$this->_addFilter( 'visualizer_pro_show_chart', 'hide_woocommerce_report_from_non_report_users', 11, 2 );
 		$this->_addShortcode( 'visualizer', 'renderChart' );
 
 		// add do_shortocde hook for widget_text filter
@@ -130,6 +132,17 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 
 
 	/**
+	 * Hides a WooCommerce report chart from users who cannot view WooCommerce reports.
+	 *
+	 * @param bool $show     Whether to show the chart.
+	 * @param int  $chart_id The chart ID.
+	 * @return bool
+	 */
+	public function hide_woocommerce_report_from_non_report_users( $show, $chart_id ) {
+		return $show && self::can_read_woocommerce_report( $chart_id );
+	}
+
+	/**
 	 * Registers the endpoints
 	 */
 	public function endpoint_register() {
@@ -160,6 +173,11 @@ class Visualizer_Module_Frontend extends Visualizer_Module {
 
 					$chart = get_post( $chart_id );
 					if ( ! $chart || Visualizer_Plugin::CPT_VISUALIZER !== $chart->post_type ) {
+						return false;
+					}
+
+					// Every action reads or replaces the rows of the chart.
+					if ( ! self::can_read_woocommerce_report( $chart_id ) ) {
 						return false;
 					}
 

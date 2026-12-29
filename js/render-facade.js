@@ -27,10 +27,14 @@ window['vizClipboard2'] = window['vizClipboard2'] || null;
             var type    = $(this).attr( 'data-visualizer-type' );
             var chart   = $(this).attr( 'data-visualizer-chart-id' );
             var container   = $(this).attr( 'data-visualizer-container-id' );
-            var lock    = $('.visualizer-front.visualizer-front-' + chart);
             var mime    = $(this).attr( 'data-visualizer-mime' );
-            lock.lock();
             e.preventDefault();
+            // Act only for a chart ID.
+            if ( ! /^[0-9]+$/.test( String( chart ) ) ) {
+                return;
+            }
+            var lock    = $('.visualizer-front.visualizer-front-' + chart);
+            lock.lock();
             $.ajax({
                 url     : v.rest_url.replace('#id#', chart).replace('#type#', type),
                 beforeSend: function ( xhr ) {

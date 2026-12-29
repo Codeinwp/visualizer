@@ -787,14 +787,16 @@
             e.preventDefault();
             $('#canvas').lock();
             var btnID = jQuery( this ).attr( 'id' );
+            // Each tab has its own schedule select.
+            var $time = $( 'woo-chart-save-button' === btnID ? '#vz-woo-time' : '#vz-json-time' );
             $.ajax({
                 url     : ajaxurl,
                 method  : 'post',
                 data    : {
                     'action'    : visualizer.ajax['actions']['json_set_schedule'],
                     'security'  : visualizer.ajax['nonces']['json_set_schedule'],
-                    'chart'     : $('#vz-json-time, #vz-woo-time').attr('data-chart'),
-                    'time'      : $('#vz-json-time, #vz-woo-time').val(),
+                    'chart'     : $time.attr('data-chart'),
+                    'time'      : $time.val(),
                     'is_woocommerce_report': 'woo-chart-save-button' === btnID,
                 },
                 success : function(data){
