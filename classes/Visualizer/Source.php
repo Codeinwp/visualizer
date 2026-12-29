@@ -427,7 +427,8 @@ abstract class Visualizer_Source {
 		$header_row = $type_row = array();
 		if ( $headers ) {
 			foreach ( $headers as $header ) {
-				if ( ! empty( $types[ $header ] ) ) {
+				// keep only the columns whose type is one the chart can use, as the file sources do.
+				if ( ! empty( $types[ $header ] ) && in_array( $types[ $header ], self::getAllowedTypes(), true ) ) {
 					$this->_series[] = array(
 						'label' => sanitize_text_field( wp_strip_all_tags( $header ) ),
 						'type'  => $types[ $header ],

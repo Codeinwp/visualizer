@@ -62,7 +62,7 @@ class Visualizer_Render_Layout extends Visualizer_Render {
 	 */
 	public static function _renderDbQuery( $args ) {
 		global $wpdb;
-		$query      = $args[1];
+		$query      = is_string( $args[1] ) ? $args[1] : '';
 		if ( ! $query ) {
 			$query = '
 /* List Posts published per. month */
@@ -77,9 +77,9 @@ ORDER BY YEAR(post_date) DESC, MONTH(post_date) DESC;';
 			<div class="visualizer-db-query-form">
 				<div>
 					<form id='db-query-form'>
-						<input type="hidden" name="chart_id" value="<?php echo $args[2]; ?>">
+						<input type="hidden" name="chart_id" value="<?php echo esc_attr( $args[2] ); ?>">
 						<?php do_action( 'visualizer_db_query_add_layout', $args ); ?>
-						<textarea name='query' class='visualizer-db-query' placeholder="<?php _e( 'Your query goes here', 'visualizer' ); ?>"><?php echo $query; ?></textarea>
+						<textarea name='query' class='visualizer-db-query' placeholder="<?php _e( 'Your query goes here', 'visualizer' ); ?>"><?php echo esc_textarea( $query ); ?></textarea>
 					</form>
 					<div class='db-wizard-error'></div>
 				</div>
@@ -133,6 +133,8 @@ ORDER BY YEAR(post_date) DESC, MONTH(post_date) DESC;';
 			<thead>
 				<tr>
 		<?php
+		// Headers and cells arrive filtered by Visualizer_Module::sanitize_chart_data() (wp_kses_post()).
+		// They are printed as that filtered HTML on purpose, so formatting in the data shows in the preview.
 		foreach ( $headers as $header ) {
 			echo '<th>' . $header['label'] . '</th>';
 		}
@@ -520,6 +522,8 @@ ORDER BY YEAR(post_date) DESC, MONTH(post_date) DESC;';
 				if ( $editable_data ) {
 					echo '<td><input type="text" name="data' . $index++ . '[]" value="' . esc_attr( stripslashes( $value ) ) . '"></td>';
 				} else {
+					// The value arrives filtered by Visualizer_Module::sanitize_chart_data() (wp_kses_post()) and is
+					// printed as that filtered HTML on purpose, so formatting in the data shows in the preview.
 					echo '<td>' . ( is_array( $value ) ? __( 'Invalid Data', 'visualizer' ) : $value ) . '</td>';
 				}
 			}
@@ -1025,12 +1029,12 @@ ORDER BY YEAR(post_date) DESC, MONTH(post_date) DESC;';
 													if ( is_array( $title ) && isset( $title['text'] ) ) {
 														$title = $title['text'];
 													}
-													if ( empty( $title ) ) {
+													if ( empty( $title ) || ! is_scalar( $title ) ) {
 														$title  = '#' . $chart->ID;
 													}
 
 													?>
-													<option value="<?php echo $chart->ID; ?>"><?php echo $title; ?></option>
+													<option value="<?php echo (int) $chart->ID; ?>"><?php echo esc_html( $title ); ?></option>
 													<?php
 												}
 												?>
