@@ -121,6 +121,9 @@ class Visualizer_Module_AIBuilder extends Visualizer_Module {
 				'post_content' => $source->getData( false ),
 			)
 		);
+		self::store_woocommerce_report_marker( $chart_id, $source instanceof Visualizer_Source_Json && $source->isWooCommerceReport() );
+		// The source was read, so an earlier refresh error no longer applies, also when the rows are the same.
+		delete_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR );
 	}
 
 	// -------------------------------------------------------------------------

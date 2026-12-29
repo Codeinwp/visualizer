@@ -369,6 +369,8 @@ class Visualizer_Elementor_Widget extends \Elementor\Widget_Base {
 		if ( ! $chart || Visualizer_Plugin::CPT_VISUALIZER !== $chart->post_type ) {
 			return;
 		}
+		// Preview the chart as saved, like the shortcode above, while an edit is open.
+		$chart = Visualizer_Module::saved_chart( $chart );
 
 		$type           = get_post_meta( $chart_id, Visualizer_Plugin::CF_CHART_TYPE, true );
 		$series         = get_post_meta( $chart_id, Visualizer_Plugin::CF_SERIES, true );
