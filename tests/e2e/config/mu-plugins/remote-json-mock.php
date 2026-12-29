@@ -10,7 +10,7 @@
  * Address of the mocked JSON endpoint. A public IP literal, so the plugin's
  * remote policy accepts it without a DNS lookup.
  */
-const VISUALIZER_E2E_JSON_URL = 'http://93.184.216.34/visualizer-e2e/data.json';
+const VISUALIZER_E2E_LIVE_JSON_URL = 'http://93.184.216.34/visualizer-e2e/data.json';
 
 /**
  * Option that counts the fetches of the mocked endpoint.
@@ -65,7 +65,7 @@ add_action(
 					$chart_id = (int) $request['id'];
 					$body     = (array) $request->get_json_params();
 					update_post_meta( $chart_id, 'visualizer-source', 'Visualizer_Source_Json' );
-					update_post_meta( $chart_id, 'visualizer-json-url', VISUALIZER_E2E_JSON_URL );
+					update_post_meta( $chart_id, 'visualizer-json-url', VISUALIZER_E2E_LIVE_JSON_URL );
 					update_post_meta( $chart_id, 'visualizer-json-root', 'root' );
 					update_post_meta(
 						$chart_id,
