@@ -3,11 +3,14 @@
  * Docs page template
  */
 $is_pro = Visualizer_Module::is_pro();
+// Usage data sharing is a site-wide choice, so only administrators can see or change it.
+$can_manage_usage = current_user_can( 'manage_options' );
 
 if (
-	$_SERVER['REQUEST_METHOD'] === 'POST' &&
-	isset( $_POST['_wpnonce']) &&
-	wp_verify_nonce( $_POST['_wpnonce'], 'visualizer-feature-usage')
+	$can_manage_usage &&
+	isset( $_SERVER['REQUEST_METHOD'] ) && 'POST' === $_SERVER['REQUEST_METHOD'] &&
+	isset( $_POST['_wpnonce'] ) &&
+	wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), 'visualizer-feature-usage' )
 ) {
 	update_option( 'visualizer_logger_flag', isset( $_POST['visualizer_logger_flag']) ? 'yes' : 'no');
 }
@@ -31,10 +34,10 @@ if (
 				</ul>
 
 				<?php if ( ! $is_pro ) { ?>
-				<p>We have many more features and charts, and offer email & chat support if you purchase our <a href="<?php echo tsdk_utmify( Visualizer_Plugin::PRO_TEASER_URL, 'docscard' ); ?>" target="_blank">Pro Version</a>.</p>
+				<p>We have many more features and charts, and offer email & chat support if you purchase our <a href="<?php echo esc_url( tsdk_utmify( Visualizer_Plugin::PRO_TEASER_URL, 'docscard' ) ); ?>" target="_blank">Pro Version</a>.</p>
 				<?php } ?>
 
-				<p>Ready to begin? Let's <a href="<?php echo admin_url( 'admin.php?page=' . Visualizer_Plugin::NAME . '&vaction=addnew' ); ?>">create a chart</a> or <a href="<?php echo VISUALIZER_DEMO_URL; ?>" target="_blank">view a demo</a>!
+				<p>Ready to begin? Let's <a href="<?php echo esc_url( admin_url( 'admin.php?page=' . Visualizer_Plugin::NAME . '&vaction=addnew' ) ); ?>">create a chart</a> or <a href="<?php echo esc_url( VISUALIZER_DEMO_URL ); ?>" target="_blank">view a demo</a>!
 			</div>
 		</div>
 	</div>
@@ -60,6 +63,7 @@ if (
 	</div>
 	<div class="clear"></div>
 
+	<?php if ( $can_manage_usage ) { ?>
 	<div class="pro-feature">
 		<div class="pro-feature-inner">
 			<div class="pro-feature-features">
@@ -76,6 +80,7 @@ if (
 		</div>
 	</div>
 	<div class="clear"></div>
+	<?php } ?>
 
 	<div class="pro-feature">
 		<div class="pro-feature-inner">

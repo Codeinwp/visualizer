@@ -23,8 +23,21 @@ add_action(
 					if ( isset( $body['settings'] ) ) {
 						update_post_meta( $chart_id, 'visualizer-settings', $body['settings'] );
 					}
+					if ( isset( $body['type'] ) ) {
+						update_post_meta( $chart_id, 'visualizer-chart-type', sanitize_key( $body['type'] ) );
+					}
+					if ( isset( $body['library'] ) ) {
+						update_post_meta( $chart_id, 'visualizer-chart-library', sanitize_text_field( $body['library'] ) );
+					}
 					if ( isset( $body['series'] ) ) {
 						update_post_meta( $chart_id, 'visualizer-series', $body['series'] );
+					}
+					// Chart meta that the editor reads to pick the sidebar and the data screens.
+					$meta_keys = array( 'visualizer-chart-type', 'visualizer-chart-library', 'visualizer-source', 'visualizer-db-query' );
+					if ( isset( $body['meta'] ) && is_array( $body['meta'] ) ) {
+						foreach ( array_intersect_key( $body['meta'], array_flip( $meta_keys ) ) as $key => $value ) {
+							update_post_meta( $chart_id, $key, $value );
+						}
 					}
 					if ( isset( $body['content'] ) ) {
 						wp_update_post(

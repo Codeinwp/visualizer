@@ -9,6 +9,46 @@
     // save the settings corresponding to cssClassNames so that when a table is being edited, they stripes etc. don't get reset
     var cssClassNames;
 
+    // DataTables options the table sidebars (free and Pro) write, by option name after the _bool / _int suffix is removed.
+    var allowedOptions = {
+        paging: 'boolean',
+        pageLength: 'number',
+        pagingType: [ 'numbers', 'simple', 'simple_numbers', 'full', 'full_numbers', 'first_last_numbers' ],
+        scrollX: 'boolean',
+        scrollY: 'number',
+        scrollCollapse: 'boolean',
+        ordering: 'boolean',
+        fixedHeader: 'boolean',
+        responsive: 'boolean',
+        searching: 'boolean',
+        lengthChange: 'boolean',
+        info: 'boolean'
+    };
+
+    // Options nested under an object, e.g. select_items means { select: { items: ... } }.
+    var allowedNestedOptions = {
+        select: {
+            style: [ 'single', 'multi', 'os', 'multi+shift', 'api' ],
+            items: [ 'row', 'column', 'cell' ],
+            info: 'boolean'
+        }
+    };
+
+    function isAllowedValue(rule, value) {
+        if ( Array.isArray( rule ) ) {
+            return rule.indexOf( value ) !== -1;
+        }
+        return typeof value === rule;
+    }
+
+    // keep only the characters of CSS class names, so a value can never leave the class attribute.
+    function toClassName(value) {
+        if ( typeof value !== 'string' ) {
+            return '';
+        }
+        return value.replace( /[^A-Za-z0-9_\- ]/g, '' ).replace( /\s+/g, ' ' ).trim();
+    }
+
     function renderChart(id, v) {
         var chart = all_charts[id];
         if(chart.library !== 'datatables'){
@@ -124,16 +164,16 @@
         if(typeof chart.settings['cssClassNames'] !== 'undefined'){
             cssClassNames = chart.settings['cssClassNames'];
             if(typeof chart.settings['cssClassNames']['oddTableRow'] !== 'undefined'){
-                stripe[0] = chart.settings['cssClassNames']['oddTableRow'];
+                stripe[0] = toClassName( chart.settings['cssClassNames']['oddTableRow'] );
             }
 
             if(typeof chart.settings['cssClassNames']['evenTableRow'] !== 'undefined'){
-                stripe[1] = chart.settings['cssClassNames']['evenTableRow'];
+                stripe[1] = toClassName( chart.settings['cssClassNames']['evenTableRow'] );
             }
 
             if(typeof chart.settings['cssClassNames']['selectedTableItem'] !== 'undefined'){
                 $.extend( select, { 
-                    className: chart.settings['cssClassNames']['selectedTableItem']
+                    className: toClassName( chart.settings['cssClassNames']['selectedTableItem'] )
                 } );
             }
         }
@@ -165,8 +205,13 @@
             }
 
             // if the setting name has an '_' this means it is a sub-setting e.g. select_items means { select: { items: ... } }.
+            // only options the table sidebars offer are passed to DataTables; every other stored setting is ignored.
             var array = i.split('_');
             if(array.length === 2 && Object.prototype.hasOwnProperty.call(nestedSettings, array[0])){
+                var nestedRules = allowedNestedOptions[ array[0] ];
+                if ( ! Object.prototype.hasOwnProperty.call( nestedRules, array[1] ) || ! isAllowedValue( nestedRules[ array[1] ], valoo ) ) {
+                    continue;
+                }
                 var nestedSetting = nestedSettings[ array[0] ];
                 nestedSetting[ array[1] ] = valoo;
                 additional[ array[0] ] = nestedSetting;
@@ -174,7 +219,7 @@
                     // enable main info or the selection info will not show.
                     $.extend( settings, {info: true} );
                 }
-            } else if(array.length === 1) {
+            } else if(array.length === 1 && Object.prototype.hasOwnProperty.call(allowedOptions, i) && isAllowedValue(allowedOptions[i], valoo)) {
                 settings[i] = valoo;
             }
         }
@@ -193,11 +238,11 @@
                     type = 'date';
                     break;
             }
-            render = addRenderer(series[j].type, settings.series, j);
+            render = addRenderer(series[j].type, chart.settings.series, j);
 
             var col = { title: series[j].label, data: series[j].label, type: type, render: render };
             if(typeof chart.settings['cssClassNames'] !== 'undefined' && typeof chart.settings['cssClassNames']['tableCell'] !== 'undefined'){
-                col['className'] = chart.settings['cssClassNames']['tableCell'];
+                col['className'] = toClassName( chart.settings['cssClassNames']['tableCell'] );
             }
             cols.push(col);
         }
@@ -219,8 +264,14 @@
         $.extend( settings, {
             data: rows,
             columns: cols,
-            stripeClasses: stripe,
         } );
+
+        // DataTables 2 has no stripeClasses option, so add the odd / even row classes to each displayed row.
+        if ( stripe[0] || stripe[1] ) {
+            settings.rowCallback = function( row, rowData, displayNum ) {
+                $( row ).removeClass( stripe.join( ' ' ) ).addClass( stripe[ displayNum % 2 ] );
+            };
+        }
 
         // allow user to extend the settings.
         $('body').trigger('visualizer:chart:settings:extend', {id: id, chart: chart, settings: settings});
@@ -231,7 +282,7 @@
         // header row is handled here as the class is added dynamically to it (after the table is rendered).
         if(typeof chart.settings['cssClassNames'] !== 'undefined'){
             if(typeof chart.settings['cssClassNames']['headerRow'] !== 'undefined'){
-                $('#' + id + ' table thead tr').addClass( chart.settings['cssClassNames']['headerRow'] );
+                $('#' + id + ' table thead tr').addClass( toClassName( chart.settings['cssClassNames']['headerRow'] ) );
             }
         }
 

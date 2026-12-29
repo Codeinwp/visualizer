@@ -18,11 +18,15 @@ composer install
 # Format: bash bin/install-wp-tests.sh <db_name> <db_user> <db_pass> <db_host> [wp_version]
 bash bin/install-wp-tests.sh wordpress_test root root 127.0.0.1
 
-# Run the full PHPUnit suite
-./vendor/bin/phpunit
+# Run the full PHPUnit suite with PHPUnit 9, as CI does (a global phpunit,
+# or the phar from https://phar.phpunit.de/phpunit-9.6.phar).
+# Do not use ./vendor/bin/phpunit: it loads Composer's autoloader before
+# WordPress defines ABSPATH, so the ThemeIsle SDK skips loading and about
+# 15 tests error with "Call to undefined function tsdk_utmify()".
+phpunit
 
-# Run a single test file (replace the path as needed)
-# ./vendor/bin/phpunit tests/test-export.php
+# Run one test class (file names do not match class names, so use --filter)
+# phpunit --filter Test_Export
 ```
 
 ## Instructions
@@ -32,5 +36,5 @@ bash bin/install-wp-tests.sh wordpress_test root root 127.0.0.1
 3. Run the tests. Show output as it streams.
 4. Report a summary: how many tests passed, failed, and any error messages.
 5. If the user specified a particular test file or test name, run only that:
-   - Single file: `./vendor/bin/phpunit tests/test-<name>.php`
-   - Single test method: `./vendor/bin/phpunit --filter testMethodName`
+   - Single file: `phpunit --filter <ClassName>` (the class declared in `tests/test-<name>.php`)
+   - Single test method: `phpunit --filter testMethodName`

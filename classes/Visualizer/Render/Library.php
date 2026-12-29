@@ -236,9 +236,10 @@ class Visualizer_Render_Library extends Visualizer_Render {
 		if ( Visualizer_Module::is_pro() ) {
 			return;
 		}
-		$license = get_option( 'visualizer_pro_license_data', 'free' );
 		$license_key = '';
 		$download_id = '';
+		// Only administrators manage the license, so only they get a renew link with it.
+		$license = current_user_can( 'manage_options' ) ? get_option( 'visualizer_pro_license_data', 'free' ) : null;
 		if ( ! empty( $license ) && is_object( $license ) ) {
 			$license_key = isset( $license->key ) ? $license->key : '';
 			$download_id = isset( $license->download_id ) ? $license->download_id : '';

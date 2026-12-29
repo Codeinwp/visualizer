@@ -79,11 +79,9 @@ class Visualizer_Source_Xlsx extends Visualizer_Source {
 			}
 		} catch ( \Exception $e ) {
 			$reader->close();
-			$this->_error = sprintf(
-				/* translators: %s - the exception message. */
-				esc_html__( 'Could not read the XLSX file: %s', 'visualizer' ),
-				$e->getMessage()
-			);
+			// the reader message can quote bytes from the file, so it goes to the log only.
+			do_action( 'themeisle_log_event', Visualizer_Plugin::NAME, sprintf( 'Could not read the XLSX file: %s', $e->getMessage() ), 'error', __FILE__, __LINE__ );
+			$this->_error = esc_html__( 'Could not read the XLSX file.', 'visualizer' );
 			return false;
 		}
 

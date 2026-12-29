@@ -12,6 +12,64 @@ const {
 	createRef
 } = wp.element;
 
+// CSS colour keywords: the named colours, transparent and currentcolor (same list as the PHP side).
+const COLOR_KEYWORDS = [
+	'aliceblue', 'antiquewhite', 'aqua', 'aquamarine', 'azure', 'beige', 'bisque', 'black',
+	'blanchedalmond', 'blue', 'blueviolet', 'brown', 'burlywood', 'cadetblue', 'chartreuse',
+	'chocolate', 'coral', 'cornflowerblue', 'cornsilk', 'crimson', 'cyan', 'darkblue', 'darkcyan',
+	'darkgoldenrod', 'darkgray', 'darkgreen', 'darkgrey', 'darkkhaki', 'darkmagenta', 'darkolivegreen',
+	'darkorange', 'darkorchid', 'darkred', 'darksalmon', 'darkseagreen', 'darkslateblue',
+	'darkslategray', 'darkslategrey', 'darkturquoise', 'darkviolet', 'deeppink', 'deepskyblue',
+	'dimgray', 'dimgrey', 'dodgerblue', 'firebrick', 'floralwhite', 'forestgreen', 'fuchsia',
+	'gainsboro', 'ghostwhite', 'gold', 'goldenrod', 'gray', 'green', 'greenyellow', 'grey', 'honeydew',
+	'hotpink', 'indianred', 'indigo', 'ivory', 'khaki', 'lavender', 'lavenderblush', 'lawngreen',
+	'lemonchiffon', 'lightblue', 'lightcoral', 'lightcyan', 'lightgoldenrodyellow', 'lightgray',
+	'lightgreen', 'lightgrey', 'lightpink', 'lightsalmon', 'lightseagreen', 'lightskyblue',
+	'lightslategray', 'lightslategrey', 'lightsteelblue', 'lightyellow', 'lime', 'limegreen', 'linen',
+	'magenta', 'maroon', 'mediumaquamarine', 'mediumblue', 'mediumorchid', 'mediumpurple',
+	'mediumseagreen', 'mediumslateblue', 'mediumspringgreen', 'mediumturquoise', 'mediumvioletred',
+	'midnightblue', 'mintcream', 'mistyrose', 'moccasin', 'navajowhite', 'navy', 'oldlace', 'olive',
+	'olivedrab', 'orange', 'orangered', 'orchid', 'palegoldenrod', 'palegreen', 'paleturquoise',
+	'palevioletred', 'papayawhip', 'peachpuff', 'peru', 'pink', 'plum', 'powderblue', 'purple',
+	'rebeccapurple', 'red', 'rosybrown', 'royalblue', 'saddlebrown', 'salmon', 'sandybrown', 'seagreen',
+	'seashell', 'sienna', 'silver', 'skyblue', 'slateblue', 'slategray', 'slategrey', 'snow',
+	'springgreen', 'steelblue', 'tan', 'teal', 'thistle', 'tomato', 'turquoise', 'violet', 'wheat',
+	'white', 'whitesmoke', 'yellow', 'yellowgreen', 'transparent', 'currentcolor',
+];
+// Hex, rgb()/rgba()/hsl()/hsla() with three components and an optional alpha, as the colour pickers save them (same rules as the PHP side).
+const COLOR_PART = '[-+]?(?:\\d+|\\d*\\.\\d+)(?:e[-+]?\\d+)?(?:%|deg|grad|rad|turn)?';
+const COLOR_COMMAS = `${ COLOR_PART }\\s*,\\s*${ COLOR_PART }\\s*,\\s*${ COLOR_PART }(?:\\s*,\\s*${ COLOR_PART })?`;
+const COLOR_SPACES = `${ COLOR_PART }\\s+${ COLOR_PART }\\s+${ COLOR_PART }(?:\\s*/\\s*${ COLOR_PART })?`;
+const COLOR_FUNCTION_PATTERN = new RegExp( `^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\\(\\s*(?:${ COLOR_COMMAS }|${ COLOR_SPACES })\\s*\\))$`, 'i' );
+const isColor = ( value ) => COLOR_FUNCTION_PATTERN.test( value ) || COLOR_KEYWORDS.includes( value.toLowerCase() );
+// A number as the rotation field (an HTML number input) saves it, e.g. 45, -12.5, .5 or 1e2.
+const NUMBER_PATTERN = /^-?(?:\d+|\d*\.\d+)(?:e[-+]?\d+)?$/i;
+
+/**
+ * Build the declarations for one customcss element, keeping only well-formed values.
+ *
+ * @param {{color?: string, 'background-color'?: string, transform?: (string|number)}} element The customcss element.
+ * @return {string} CSS declarations.
+ */
+const cssDeclarations = ( element ) => {
+	const valueOf = ( value, isValid ) => {
+		if ( 'string' !== typeof value && 'number' !== typeof value ) {
+			return '';
+		}
+		value = String( value ).trim();
+		return isValid( value ) ? value : '';
+	};
+	const color = valueOf( element.color, isColor );
+	const background = valueOf( element['background-color'], isColor );
+	const transform = valueOf( element.transform, ( value ) => NUMBER_PATTERN.test( value ) );
+
+	return `
+								${ color ? `color: ${ color } !important;` : '' }
+								${ background ? `background-color: ${ background } !important;` : '' }
+								${ transform ? `transform: rotate( ${ transform }deg ) !important;` : '' }
+	`;
+};
+
 class DataTables extends Component {
 	constructor() {
 		super( ...arguments );
@@ -104,7 +162,13 @@ class DataTables extends Component {
 			select: false,
 			lengthChange: false,
 			bFilter: false,
-			bInfo: false
+			bInfo: false,
+
+			// DataTables 2 does not add odd / even classes, which the customcss row rules target.
+			rowCallback: ( row, rowData, displayNum ) => {
+				row.classList.remove( 'odd', 'even' );
+				row.classList.add( 0 === displayNum % 2 ? 'odd' : 'even' );
+			}
 		});
 
 		// Responsive starts from a handler on the global document, which a table in the editor iframe never reaches.
@@ -175,28 +239,20 @@ class DataTables extends Component {
 				{ settings.customcss && (
 					<style>
 						{ settings.customcss.oddTableRow && (
-							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr.odd {
-								${ settings.customcss.oddTableRow.color ?  `color: ${ settings.customcss.oddTableRow.color } !important;` : '' }
-								${ settings.customcss.oddTableRow['background-color'] ?  `background-color: ${ settings.customcss.oddTableRow['background-color'] } !important;` : '' }
-								${ settings.customcss.oddTableRow.transform ?  `transform: rotate( ${ settings.customcss.oddTableRow.transform }deg ) !important;` : '' }
-							}`
+							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr.odd {${ cssDeclarations( settings.customcss.oddTableRow ) }}`
 						)}
 
 						{ settings.customcss.evenTableRow && (
-							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr.even {
-								${ settings.customcss.evenTableRow.color ?  `color: ${ settings.customcss.evenTableRow.color } !important;` : '' }
-								${ settings.customcss.evenTableRow['background-color'] ?  `background-color: ${ settings.customcss.evenTableRow['background-color'] } !important;` : '' }
-								${ settings.customcss.evenTableRow.transform ?  `transform: rotate( ${ settings.customcss.evenTableRow.transform }deg ) !important;` : '' }
-							}`
+							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr.even {${ cssDeclarations( settings.customcss.evenTableRow ) }}`
 						)}
 
 						{ settings.customcss.tableCell && (
 							`#dataTable-instances-${ this.props.id }-${ this.uniqueId } tr td,
-							#dataTable-instances-${ this.props.id }-${ this.uniqueId }_wrapper tr th {
-								${ settings.customcss.tableCell.color ?  `color: ${ settings.customcss.tableCell.color } !important;` : '' }
-								${ settings.customcss.tableCell['background-color'] ?  `background-color: ${ settings.customcss.tableCell['background-color'] } !important;` : '' }
-								${ settings.customcss.tableCell.transform ?  `transform: rotate( ${ settings.customcss.tableCell.transform }deg ) !important;` : '' }
-							}`
+							#dataTable-instances-${ this.props.id }-${ this.uniqueId }_wrapper tr th {${ cssDeclarations( settings.customcss.tableCell ) }}`
+						)}
+
+						{ settings.customcss.headerRow && (
+							`#dataTable-instances-${ this.props.id }-${ this.uniqueId }_wrapper thead tr {${ cssDeclarations( settings.customcss.headerRow ) }}`
 						)}
 					</style>
 				) }
