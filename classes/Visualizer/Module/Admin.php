@@ -437,7 +437,15 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 				'types'   => array_keys( $chart_types ),
 			),
 			'nonce'      => wp_create_nonce( Visualizer_Plugin::ACTION_GET_CHARTS ),
-			'buildurl'   => esc_url( add_query_arg( 'action', Visualizer_Plugin::ACTION_CREATE_CHART, admin_url( 'admin-ajax.php' ) ) ),
+			'buildurl'   => esc_url(
+				add_query_arg(
+					array(
+						'action' => Visualizer_Plugin::ACTION_CREATE_CHART,
+						'nonce'  => wp_create_nonce(),
+					),
+					admin_url( 'admin-ajax.php' )
+				)
+			),
 		);
 
 		return $strings;
@@ -1195,6 +1203,22 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 	}
 
 	/**
+	 * The chart that the library opens in the editor when its address asks for one with `vaction=edit`.
+	 *
+	 * The address must carry a nonce, because opening the editor can discard an edit in progress.
+	 *
+	 * @return int The chart ID, or 0.
+	 */
+	private function getChartToOpen(): int {
+		$chart_id = isset( $_GET['chart'] ) ? absint( $_GET['chart'] ) : 0;
+		$nonce    = isset( $_GET['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) : '';
+		if ( ! $chart_id || ! isset( $_GET['vaction'] ) || 'edit' !== $_GET['vaction'] || ! wp_verify_nonce( $nonce, Visualizer_Plugin::ACTION_EDIT_CHART ) ) {
+			return 0;
+		}
+		return $chart_id;
+	}
+
+	/**
 	 * Renders visualizer library page.
 	 *
 	 * @since 1.0.0
@@ -1308,6 +1332,7 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 							array(
 								'action'  => Visualizer_Plugin::ACTION_CREATE_CHART,
 								'library' => 'yes',
+								'nonce'   => wp_create_nonce(),
 								'type'      => isset( $_GET['type'] ) ? $_GET['type'] : '',
 								'chart-library'      => isset( $_GET['chart-library'] ) ? $_GET['chart-library'] : '',
 								'vaction' => false,
@@ -1320,6 +1345,7 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 							array(
 								'action'  => Visualizer_Plugin::ACTION_EDIT_CHART,
 								'library' => 'yes',
+								'nonce'   => wp_create_nonce(),
 								'vaction' => false,
 							),
 							$ajaxurl
@@ -1327,6 +1353,7 @@ class Visualizer_Module_Admin extends Visualizer_Module {
 					),
 				),
 				'page_type' => 'library',
+				'open_edit' => $this->getChartToOpen(),
 				'is_front'  => false,
 				'i10n'          => array(
 					'copied'        => __( 'The shortcode has been copied to your clipboard. Hit Ctrl-V/Cmd-V to paste it.', 'visualizer' ),

@@ -12,6 +12,17 @@ const { __ } = wp.i18n;
 
 const { registerBlockType } = wp.blocks;
 
+// An isolated block editor page (WordPress 7.2+ in Chrome) cannot be called from the chart window,
+// so the window messages the page instead; hand that to the open chart window's handler.
+window.addEventListener( 'message', ( event ) => {
+	if ( event.origin !== window.location.origin || ! event.data || undefined === event.data.visualizerSendToEditor ) {
+		return;
+	}
+	if ( 'function' === typeof window.send_to_editor ) {
+		window.send_to_editor( event.data.visualizerSendToEditor );
+	}
+}, false );
+
 /**
  * Register block
  */

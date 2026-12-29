@@ -34,6 +34,7 @@ class Test_Revisions extends WP_Ajax_UnitTestCase {
 		$_GET = array(
 			'library' => 'yes',
 			'tab'     => 'visualizer',
+			'nonce'   => wp_create_nonce(),
 		);
 		// swallow the output
 		ob_start();
@@ -99,6 +100,7 @@ class Test_Revisions extends WP_Ajax_UnitTestCase {
 		$this->assertGreaterThan( 1, count( $revisions ) );
 		$_GET       = array(
 			'chart' => $this->chart,
+			'nonce' => wp_create_nonce(),
 		);
 		$_POST      = array(
 			'cancel'    => 1,
@@ -170,6 +172,7 @@ class Test_Revisions extends WP_Ajax_UnitTestCase {
 		$revisions  = wp_get_post_revisions( $this->chart );
 		$this->assertGreaterThan( 1, count( $revisions ) );
 
+		$_GET['nonce'] = wp_create_nonce();
 		// swallow the output
 		ob_start();
 		try {
@@ -238,6 +241,7 @@ class Test_Revisions extends WP_Ajax_UnitTestCase {
 		$this->assertGreaterThan( 1, count( $revisions ) );
 		$_GET       = array(
 			'chart' => $this->chart,
+			'nonce' => wp_create_nonce(),
 		);
 		$_POST      = array(
 			'save'  => 1,

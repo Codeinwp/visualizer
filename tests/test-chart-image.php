@@ -129,6 +129,7 @@ class Test_Visualizer_Chart_Image extends WP_Ajax_UnitTestCase {
 		$_GET     = array(
 			'lang'            => 'de',
 			'parent_chart_id' => $chart_id,
+			'nonce'           => wp_create_nonce(),
 		);
 
 		$this->handle( Visualizer_Plugin::ACTION_CREATE_CHART );
