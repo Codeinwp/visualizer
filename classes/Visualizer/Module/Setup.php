@@ -689,6 +689,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 		$report_rows = false;
 		$editable    = get_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true );
 		$rows_before = null;
+		$version_before = null;
 		switch ( $source ) {
 			case 'Visualizer_Source_Query':
 				// check if its a live-data chart or a cached-data chart.
@@ -720,6 +721,7 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 				}
 
 				$rows_before = self::stored_rows( $chart_id );
+				$version_before = self::render_version( $chart_id );
 				$url        = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_URL, true );
 				$root       = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_ROOT, true );
 				$paging     = get_post_meta( $chart_id, Visualizer_Plugin::CF_JSON_PAGING, true );
@@ -781,9 +783,13 @@ class Visualizer_Module_Setup extends Visualizer_Module {
 			if ( $report_rows ) {
 				self::store_woocommerce_report_marker( $chart_id, true );
 			}
-		} elseif ( null === $rows_before || $rows_before === self::stored_rows( $chart_id ) ) {
-			// Rows stored while the JSON fetch ran are not the ones this error is about.
+		} elseif ( null === $version_before || self::render_version( $chart_id ) === $version_before ) {
+			// A chart written while the JSON fetch ran, even with the same rows, is not what this error is about.
 			update_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, sprintf( 'Error while updating chart: %s', $error ) );
+			// Rows stored while the error was written drop it too; an import after this drops it itself.
+			if ( null !== $rows_before && self::stored_rows( $chart_id ) !== $rows_before ) {
+				delete_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR );
+			}
 		}
 
 		return $chart;

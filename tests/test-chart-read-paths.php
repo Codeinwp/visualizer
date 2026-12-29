@@ -961,6 +961,106 @@ class Test_Visualizer_Chart_Read_Paths extends WP_Ajax_UnitTestCase {
 
 		$this->assertSame( 'IMPORTED', $this->content_of( $chart_id ) );
 		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+
+		// The same rows stored again while a refresh waits on the endpoint: its failure is not recorded either.
+		$same_rows = function () use ( $chart_id, $failing ) {
+			wp_update_post( array( 'ID' => $chart_id, 'post_content' => wp_slash( $this->rows( 'IMPORTED' ) ) ) );
+			return $failing();
+		};
+		add_filter( 'pre_http_request', $same_rows, 20 );
+		$this->refresh( $chart_id, true );
+		remove_filter( 'pre_http_request', $same_rows, 20 );
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+
+		// Rows replaced while the refresh writes its error: the error does not stay either.
+		$replace_on_error = function ( $meta_id, $object_id, $meta_key ) use ( $chart_id ) {
+			if ( $chart_id === (int) $object_id && Visualizer_Plugin::CF_ERROR === $meta_key ) {
+				$this->replace_content_without_revision( $chart_id, 'LATER' );
+			}
+		};
+		add_action( 'added_post_meta', $replace_on_error, 10, 3 );
+		add_action( 'updated_post_meta', $replace_on_error, 10, 3 );
+		add_filter( 'pre_http_request', $failing, 20 );
+		$this->refresh( $chart_id, true );
+		remove_filter( 'pre_http_request', $failing, 20 );
+		remove_action( 'added_post_meta', $replace_on_error, 10 );
+		remove_action( 'updated_post_meta', $replace_on_error, 10 );
+
+		$this->assertSame( 'LATER', $this->content_of( $chart_id ) );
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+	}
+
+	/**
+	 * A successful import from the chart's source drops a stored refresh error, also when it stores the same rows.
+	 */
+	public function test_import_with_same_rows_drops_stored_error() {
+		$chart_id = $this->create_json_chart( '-1' );
+		wp_set_current_user( $this->admin_id );
+		$same = function () {
+			return array(
+				'headers'  => array(),
+				'body'     => '[{"total":"7"}]',
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+		add_filter( 'pre_http_request', $same, 20 );
+		$this->import_json( $chart_id );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, 'Error while updating chart: down' );
+		$this->import_json( $chart_id );
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+
+		// The AI Builder stores the rows of its source the same way.
+		$source = new Visualizer_Source_Json(
+			array(
+				'url'  => self::JSON_URL,
+				'root' => 'root',
+			)
+		);
+		$source->fetch();
+		$module  = Visualizer_Plugin::instance()->getModule( Visualizer_Module_AIBuilder::NAME );
+		$persist = new ReflectionMethod( $module, '_persist' );
+		$persist->setAccessible( true );
+		$persist->invoke( $module, $chart_id, $source );
+		update_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, 'Error while updating chart: down' );
+		$persist->invoke( $module, $chart_id, $source );
+		remove_filter( 'pre_http_request', $same, 20 );
+		$this->assertSame( '', get_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR, true ) );
+	}
+
+	/**
+	 * Imports the chart's JSON endpoint from the JSON tab, as One-time.
+	 *
+	 * @param int $chart_id Chart ID.
+	 */
+	private function import_json( $chart_id ) {
+		$_GET  = array(
+			'chart' => (string) $chart_id,
+		);
+		$_POST = array(
+			'security' => wp_create_nonce( Visualizer_Plugin::ACTION_JSON_SET_DATA . Visualizer_Plugin::VERSION ),
+			'url'      => self::JSON_URL,
+			'root'     => 'root',
+			'method'   => 'GET',
+			'header'   => array( 'total' ),
+			'type'     => array( 'total' => 'number' ),
+			'time'     => '-1',
+		);
+		ob_start();
+		try {
+			$this->_handleAjax( Visualizer_Plugin::ACTION_JSON_SET_DATA );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		} catch ( WPAjaxDieStopException $e ) {
+			unset( $e );
+		}
+		ob_end_clean();
+		$_GET  = array();
+		$_POST = array();
 	}
 
 	/**

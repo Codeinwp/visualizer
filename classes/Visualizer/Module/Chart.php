@@ -347,6 +347,8 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 
 		// The marker follows the rows stored above, whether or not the report's schedule is saved.
 		self::store_woocommerce_report_marker( $chart->ID, ! empty( $params['vz_woo_source'] ) || $source->isWooCommerceReport() );
+		// The source was read, so an earlier refresh error no longer applies, also when the rows are the same.
+		delete_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR );
 
 		// delete other source specific parameters.
 		delete_post_meta( $chart_id, Visualizer_Plugin::CF_DB_QUERY );
@@ -1786,6 +1788,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 				);
 				// Query rows replace a report's.
 				self::store_woocommerce_report_marker( $chart_id, false );
+				delete_post_meta( $chart_id, Visualizer_Plugin::CF_ERROR );
 				$render->data   = json_encode( self::sanitize_chart_data( $source->getRawData( get_post_meta( $chart_id, Visualizer_Plugin::CF_EDITABLE_TABLE, true ) ) ) );
 				$render->series = json_encode( $source->getSeries() );
 				$render->id = $chart_id;
