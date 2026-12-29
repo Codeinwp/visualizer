@@ -20,9 +20,13 @@ test.describe( 'Custom CSS sanitization', () => {
 			data: {
 				settings: {
 					customcss: {
-						title: {
+						tableCell: {
 							color: 'red</style><script>window.vizXss=1</script><style>',
-							'font-size': '12px',
+							'background-color': '#00ff00',
+							transform: '45',
+						},
+						oddTableRow: {
+							color: 'red} #wpadminbar{display:none} .x{color:red',
 						},
 					},
 				},
@@ -43,8 +47,10 @@ test.describe( 'Custom CSS sanitization', () => {
 		await expect( styleBlock ).toHaveCount( 1 );
 		// Legitimate rules survive sanitization. <style> has no innerText, so read textContent.
 		const css = await styleBlock.textContent();
-		expect( css ).toContain( 'font-size: 12px' );
+		expect( css ).toContain( 'background-color: #00ff00' );
+		expect( css ).toContain( 'transform: rotate(45deg)' );
 		expect( css ).not.toContain( '<script' );
+		expect( css ).not.toContain( 'wpadminbar' );
 		// The injected script must not have executed.
 		expect( await page.evaluate( () => window.vizXss ) ).toBeUndefined();
 	} );

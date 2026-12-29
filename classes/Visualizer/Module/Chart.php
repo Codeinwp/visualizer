@@ -1116,10 +1116,7 @@ class Visualizer_Module_Chart extends Visualizer_Module {
 			unset( $post_data['chart-img'] );
 		}
 
-		$post_data = map_deep(
-			$post_data,
-			'sanitize_textarea_field'
-		);
+		$post_data = self::sanitize_settings_input( $post_data );
 
 		// The value is a client-side canvas export; keep it only when it is a
 		// base64 image data URI so nothing else is ever stored unsanitized.

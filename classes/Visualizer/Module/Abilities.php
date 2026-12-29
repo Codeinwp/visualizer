@@ -684,7 +684,7 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 				return new WP_Error( 'visualizer_invalid_options', __( 'options must be an object.', 'visualizer' ) );
 			}
 			// Same sanitization as the settings form (Visualizer_Module_Chart::sanitizeSettings()).
-			$options = map_deep( $input['options'], 'sanitize_textarea_field' );
+			$options = self::sanitize_settings_input( $input['options'] );
 			unset( $options['chart-img'] );
 		}
 
@@ -750,7 +750,8 @@ class Visualizer_Module_Abilities extends Visualizer_Module {
 		if ( ! is_array( $settings ) ) {
 			$settings = array();
 		}
-		$settings = array_merge( $settings, $options );
+		// Also drops a class name list or malformed customcss an earlier save stored.
+		$settings = self::remove_invalid_css_settings( array_merge( $settings, $options ) );
 
 		$post_update = array( 'ID' => $chart->ID );
 		if ( isset( $input['title'] ) && '' !== trim( (string) $input['title'] ) ) {

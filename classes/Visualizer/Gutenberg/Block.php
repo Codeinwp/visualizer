@@ -318,6 +318,8 @@ class Visualizer_Gutenberg_Block {
 		if ( ! is_array( $data['visualizer-settings'] ) ) {
 			$data['visualizer-settings'] = array();
 		}
+		// Class names are generated from customcss only; a stored list is never used.
+		unset( $data['visualizer-settings']['cssClassNames'] );
 		if ( empty( $data['visualizer-settings']['pagination'] ) ) {
 			$data['visualizer-settings']['pageSize'] = '';
 		}
